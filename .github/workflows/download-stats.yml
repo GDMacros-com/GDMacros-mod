@@ -1,0 +1,44 @@
+name: Download stats
+
+on:
+  schedule:
+    - cron: '15 9 * * *'
+      timezone: Europe/Amsterdam
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Report release downloads
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_DOWNLOAD_STATS_WEBHOOK }}
+        run: |
+          report=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -s -er '
+            [.[][] | select(.draft | not) | {
+              tag: .tag_name,
+              published: .published_at,
+              downloads: ([.assets[] | select(.name == "gdmacros.public.geode") | .download_count] | add)
+            } | select(.downloads != null)]
+            | sort_by(.published) | reverse
+            | (map(.downloads) | add // 0) as $total
+            | ["**GD Macros Mod downloads**", "Total on GitHub **\($total)**"]
+              + (.[0:5] | map("- \(.tag) · \(.downloads)"))
+            | join("\n")
+          ')
+          printf '%s\n' "$report" >> "$GITHUB_STEP_SUMMARY"
+
+          if [[ -z "$DISCORD_WEBHOOK_URL" ]]; then
+            echo "Discord delivery is pending the DISCORD_DOWNLOAD_STATS_WEBHOOK secret." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          payload=$(jq -n --arg content "$report" '{content: $content, allowed_mentions: {parse: []}}')
+          curl --silent --show-error --fail --max-time 15 --proto '=https' \
+            --header 'Content-Type: application/json' --data "$payload" --url "$DISCORD_WEBHOOK_URL"
