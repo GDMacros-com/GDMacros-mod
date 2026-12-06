@@ -342,14 +342,41 @@ private:
             FLAlertLayer::create("Recorder unavailable", target.unwrapErr(), "OK")->show();
             return;
         }
+        auto destination = std::move(target).unwrap();
+        auto existing = gdmacros::existingReplay(name, destination);
+        if (!existing) {
+            FLAlertLayer::create("Download unavailable", existing.unwrapErr(), "OK")->show();
+            return;
+        }
+        if (existing.unwrap()) {
+            auto path = std::move(*existing.unwrap());
+            auto filename = gdmacros::displayPath(path.filename());
+            createQuickPopup("Replay already exists", fmt::format("{} already exists in the {} replay folder.",
+                filename, recording.recorder), "Show existing", "Save copy",
+                [weak = WeakRef<Browser>(this), path = std::move(path), name, recording,
+                    destination = std::move(destination)](auto*, bool saveCopy) {
+                    if (!saveCopy) {
+                        showReplayLocation(path, true);
+                    } else if (auto browser = weak.lock()) {
+                        browser->startDownload(name, recording, destination, true);
+                    }
+                }, true, true);
+            return;
+        }
+        startDownload(name, recording, std::move(destination), false);
+    }
+
+    void startDownload(std::string const& name, Recording const& recording, gdmacros::ReplayTarget target,
+        bool numberedCopy) {
+        if (m_download.isPending()) return;
         auto wait = createQuickPopup("Downloading replay", "Saving the original replay file.", "Cancel", nullptr,
             [weak = WeakRef<Browser>(this)](auto*, bool) {
                 if (auto browser = weak.lock()) browser->m_download.cancel();
             });
         m_download.spawn("Download replay", web::WebRequest().timeout(asp::Duration::fromSecs(60)).get(recording.url),
             [weak = WeakRef<Browser>(this), wait = WeakRef<FLAlertLayer>(wait), name,
-                target = std::move(target).unwrap(), recorder = recording.recorder,
-                url = recording.url](web::WebResponse response) {
+                target = std::move(target), recorder = recording.recorder,
+                url = recording.url, numberedCopy](web::WebResponse response) {
                 auto browser = weak.lock();
                 if (!browser) return;
                 if (auto popup = wait.lock()) popup->removeFromParent();
@@ -358,7 +385,7 @@ private:
                     offerFileHost(std::move(hostError), url);
                     return;
                 }
-                auto saved = gdmacros::saveReplay(response.data(), name, target);
+                auto saved = gdmacros::saveReplay(response.data(), name, target, numberedCopy);
                 if (!saved) {
                     FLAlertLayer::create("Download failed", saved.unwrapErr(), "OK")->show();
                     return;
@@ -367,14 +394,17 @@ private:
                 auto filename = gdmacros::displayPath(path.filename());
                 createQuickPopup("Replay saved", fmt::format("{}\n\n{} replay folder", filename, recorder),
                     "Done", "Open folder", [path = std::move(path)](auto*, bool open) {
-                        if (open && !gdmacros::openReplayFolder(path)) {
-                            auto fullPath = gdmacros::displayPath(path);
-                            createQuickPopup("Replay location", fullPath, "Done", "Copy path",
-                                [fullPath](auto*, bool copy) {
-                                    if (copy) clipboard::write(fullPath);
-                                });
-                        }
+                        if (open) showReplayLocation(path);
                     }, true, true);
+            });
+    }
+
+    static void showReplayLocation(std::filesystem::path const& path, bool selectFile = false) {
+        if (gdmacros::openReplayFolder(path, selectFile)) return;
+        auto fullPath = gdmacros::displayPath(path);
+        createQuickPopup("Replay location", fullPath, "Done", "Copy path",
+            [fullPath](auto*, bool copy) {
+                if (copy) clipboard::write(fullPath);
             });
     }
 
@@ -403,10 +433,10 @@ private:
     async::TaskHolder<web::WebResponse> m_download;
 };
 
-CCMenuItemSpriteExtra* menuButton(Function<void()> open) {
+CCMenuItemSpriteExtra* menuButton(Function<void()> open, float diameter = 28.f) {
     auto sprite = CCSprite::create("public-icon.png"_spr);
     if (!sprite) return nullptr;
-    sprite->setScale(28.f / sprite->getContentWidth());
+    sprite->setScale(diameter / sprite->getContentHeight());
     auto button = CCMenuItemExt::createSpriteExtra(sprite,
         [open = std::move(open)](auto*) mutable { open(); });
     button->setID(buttonId);
@@ -422,9 +452,12 @@ void attachFallback(CCNode* layer, CCMenuItemSpriteExtra* button, CCPoint positi
 
 void addHomeButton(MenuLayer* layer) {
     if (layer->getChildByIDRecursive(buttonId)) return;
-    auto button = menuButton([] { Browser::open(); });
+    auto row = layer->getChildByID("bottom-menu");
+    auto settings = row ? row->getChildByID("settings-button") : nullptr;
+    auto referenceHeight = settings ? settings->getScaledContentSize().height : 0.f;
+    auto button = menuButton([] { Browser::open(); }, referenceHeight > 0.f ? referenceHeight : 40.f);
     if (!button) return;
-    if (auto row = layer->getChildByID("bottom-menu")) {
+    if (row) {
         auto globe = row->getChildByID(globeId);
         if (globe) row->insertAfter(button, globe);
         else row->addChild(button, 6);

@@ -56,6 +56,13 @@ std::wstring filenameStem(std::string_view name) {
     }
     return stem;
 }
+
+fs::path replayPath(ReplayTarget const& target, std::wstring const& stem, int copy = 1) {
+    auto filename = stem;
+    if (copy > 1) filename += L" (" + std::to_wstring(copy) + L")";
+    filename += target.extension;
+    return target.folder / filename;
+}
 } // namespace
 
 Result<ReplayTarget> recorderTarget(std::string_view name) {
@@ -70,7 +77,18 @@ Result<ReplayTarget> recorderTarget(std::string_view name) {
     return Err(fmt::format("GD Macros could not locate a replay folder for {}.", name));
 }
 
-Result<fs::path> saveReplay(ByteSpan bytes, std::string_view levelName, ReplayTarget const& target) {
+Result<std::optional<fs::path>> existingReplay(std::string_view levelName, ReplayTarget const& target) {
+    auto path = replayPath(target, filenameStem(levelName));
+    std::error_code error;
+    auto exists = fs::exists(path, error);
+    if (error) return Err("Could not check the replay destination.");
+    if (!exists) return Ok(std::optional<fs::path>{});
+    if (!fs::is_regular_file(path, error) || error) return Err("A non-file entry is using this replay name.");
+    return Ok(std::optional<fs::path>{std::move(path)});
+}
+
+Result<fs::path> saveReplay(ByteSpan bytes, std::string_view levelName, ReplayTarget const& target,
+    bool numberedCopy) {
     if (bytes.empty() || bytes.size() > MAXDWORD) return Err("The replay is empty or too large.");
     std::error_code folderError;
     fs::create_directories(target.folder, folderError);
@@ -78,23 +96,29 @@ Result<fs::path> saveReplay(ByteSpan bytes, std::string_view levelName, ReplayTa
 
     auto stem = filenameStem(levelName);
     auto size = static_cast<DWORD>(bytes.size());
-    for (int copy = 1; copy <= 999; ++copy) {
-        auto filename = stem;
-        if (copy > 1) filename += L" (" + std::to_wstring(copy) + L")";
-        filename += target.extension;
-        auto path = target.folder / filename;
+    constexpr auto nameTaken = "This replay name became unavailable during the download. Try Download again.";
+    auto first = numberedCopy ? 2 : 1;
+    auto last = numberedCopy ? 999 : 1;
+    for (int copy = first; copy <= last; ++copy) {
+        auto path = replayPath(target, stem, copy);
 
         std::error_code error;
-        if (fs::exists(path, error)) continue;
+        if (fs::exists(path, error)) {
+            if (numberedCopy) continue;
+            return Err(nameTaken);
+        }
         if (error) return Err("Could not check the replay destination.");
 
         auto partial = path;
-        partial += L".part";
+        partial += L".part-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64());
         auto handle = CreateFileW(partial.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
             FILE_ATTRIBUTE_NORMAL, nullptr);
         if (handle == INVALID_HANDLE_VALUE) {
             auto code = GetLastError();
-            if (code == ERROR_FILE_EXISTS || code == ERROR_ALREADY_EXISTS) continue;
+            if (code == ERROR_FILE_EXISTS || code == ERROR_ALREADY_EXISTS) {
+                if (numberedCopy) continue;
+                return Err("Another download is using this replay name. Try again when it finishes.");
+            }
             return Err("Windows could not create the file in the recorder's replay folder.");
         }
 
@@ -110,7 +134,10 @@ Result<fs::path> saveReplay(ByteSpan bytes, std::string_view levelName, ReplayTa
         if (!MoveFileExW(partial.c_str(), path.c_str(), MOVEFILE_WRITE_THROUGH)) {
             auto code = GetLastError();
             fs::remove(partial, error);
-            if (code == ERROR_FILE_EXISTS || code == ERROR_ALREADY_EXISTS) continue;
+            if (code == ERROR_FILE_EXISTS || code == ERROR_ALREADY_EXISTS) {
+                if (numberedCopy) continue;
+                return Err(nameTaken);
+            }
             return Err("Windows could not finish saving the replay.");
         }
         if (fs::file_size(path, error) != bytes.size() || error) {
@@ -126,9 +153,9 @@ std::string displayPath(fs::path const& path) {
     return {utf8.begin(), utf8.end()};
 }
 
-bool openReplayFolder(fs::path const& replay) {
+bool openReplayFolder(fs::path const& replay, bool selectFile) {
     auto folder = replay.parent_path();
-    if (reinterpret_cast<INT_PTR>(
+    if (!selectFile && reinterpret_cast<INT_PTR>(
         ShellExecuteW(nullptr, L"open", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32) {
         return true;
     }
@@ -136,7 +163,8 @@ bool openReplayFolder(fs::path const& replay) {
     auto length = GetWindowsDirectoryW(windows, MAX_PATH);
     if (!length || length >= MAX_PATH) return false;
     auto explorer = fs::path(windows) / L"explorer.exe";
-    auto argument = L"\"" + folder.native() + L"\"";
+    auto argument = selectFile ? L"/select,\"" + replay.native() + L"\"" :
+        L"\"" + folder.native() + L"\"";
     return reinterpret_cast<INT_PTR>(
         ShellExecuteW(nullptr, L"open", explorer.c_str(), argument.c_str(), nullptr, SW_SHOWNORMAL)) > 32;
 }
