@@ -24,7 +24,8 @@ std::int64_t nowSeconds() {
 }
 
 Json field(Json const& json, std::string_view key) {
-    return json.get(key).unwrapOrDefault();
+    auto entry = json.get(key);
+    return entry ? entry.unwrap() : Json{};
 }
 
 std::string text(Json const& json, std::string_view key) {
