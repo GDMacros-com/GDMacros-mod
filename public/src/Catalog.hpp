@@ -27,7 +27,6 @@ struct Level {
     int gameId() const;
 };
 
-std::string_view replayExtension(std::string_view recorder);
 bool isHttps(std::string_view url);
 
 class Catalog {
