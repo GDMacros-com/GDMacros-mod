@@ -1,20 +1,32 @@
-# GD Macros Public
+# <img src="public/logo.png" width="40" alt=""> GD Macros Public
 
-Browse the GDMacros catalog inside Geometry Dash. The Windows build targets Geometry Dash 2.2091 and Geode 6.1.0.
+Find and download [GDMacros.com](https://www.gdmacros.com/) replays in Geometry Dash.
 
-- The blue globe in the home menu opens the full catalog. Use **Level** to open the corresponding level in Geometry Dash.
-- The blue globe in the pause menu opens recordings for the active level. **Back** opens the full catalog.
-- **Download** saves the original replay by level name directly to the listed Geode recorder's replay folder and offers **Open folder**. If that name already exists, choose **Show existing** or **Save copy**. Copies get a number and existing files stay in place. Install the matching recorder through Geode before downloading its files.
+## Install
 
-The two menus share a local catalog. Opening the catalog can refresh it in the background when the last successful refresh is at least an hour old. Search, filters, and pagination use the cached data. A failed refresh keeps the last complete copy and waits five minutes before trying again. Downloads go to the original file host.
+The Windows build is for Geometry Dash **2.2091** and [Geode **6.1.0**](https://github.com/geode-sdk/geode/releases/tag/v6.1.0).
 
-## Build for Windows
+Open the latest successful [Windows build](https://github.com/GDMacros-com/GDMacros-mod/actions/workflows/package-windows.yml?query=branch%3Amain+is%3Asuccess) and download `gdmacros-public-windows` under **Artifacts**. Extract `gdmacros.public.geode` and install it through Geode's **Install from File** option.
 
-Set `GEODE_SDK` to the Geode v6.1.0 SDK directory and put the Geode CLI on PATH. Use a developer shell with the Windows SDK, a supported C++ compiler, and Ninja.
+## In game
+
+Click the blue globe on the main menu to browse all replays. In the pause menu, it opens to the level you're playing. The back arrow takes you to the full list, and **View** opens a level in GD.
+
+Downloads go straight into the matching recorder's replay folder. The mod knows where Geode's Mega Hack, Eclipse, Silicate and zBot keep their files. If a level's filename is already taken, you can show the existing replay or save a numbered copy.
+
+## Building
+
+Set `GEODE_SDK` to the Geode 6.1.0 SDK folder and put the Geode CLI on your PATH. Run this from a Windows developer shell with Ninja and `clang-cl`:
 
 ```powershell
-cmake -S public -B public/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang-cl -DGEODE_TARGET_PLATFORM=Win64
+cmake -S public -B public/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl -DGEODE_TARGET_PLATFORM=Win64
 cmake --build public/build
 ```
 
-Install `public/build/gdmacros.public.geode` through Geode.
+The package is `public/build/gdmacros.public.geode`.
+
+## Bugs
+
+Open a [GitHub issue](https://github.com/GDMacros-com/GDMacros-mod/issues) if something breaks. For replay issues, include the level ID and the recorder you used.
+
+[MIT License](LICENSE)
