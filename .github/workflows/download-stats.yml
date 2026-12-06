@@ -2,7 +2,7 @@ name: Download stats
 
 on:
   schedule:
-    - cron: '15 9 * * *'
+    - cron: '15 9,21 * * *'
       timezone: Europe/Amsterdam
   workflow_dispatch:
 
@@ -41,4 +41,6 @@ jobs:
 
           payload=$(jq -n --arg content "$report" '{content: $content, allowed_mentions: {parse: []}}')
           curl --silent --show-error --fail --max-time 15 --proto '=https' \
-            --header 'Content-Type: application/json' --data "$payload" --url "$DISCORD_WEBHOOK_URL"
+            --header 'Content-Type: application/json' --data "$payload" \
+            --url "$DISCORD_WEBHOOK_URL" --url-query 'wait=true' \
+            | jq -er 'select(.id | type == "string") | "Discord confirmed message \(.id)."'
