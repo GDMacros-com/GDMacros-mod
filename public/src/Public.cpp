@@ -4,6 +4,8 @@
 #include <Geode/modify/MenuLayer.hpp>
 #include <Geode/modify/PauseLayer.hpp>
 #include <Geode/ui/Popup.hpp>
+#include <Geode/ui/ScrollLayer.hpp>
+#include <Geode/ui/Scrollbar.hpp>
 #include <Geode/ui/TextInput.hpp>
 #include <Geode/utils/general.hpp>
 #include <Geode/utils/web.hpp>
@@ -22,7 +24,10 @@ constexpr auto buttonId = "gdmacros.public/open";
 constexpr auto adminId = "gdmacros.admin/open";
 constexpr auto globeId = "dankmeme.globed2/main-menu-button";
 constexpr std::array filters{"All", "Mega Hack", "Eclipse", "zBot", "Silicate"};
-constexpr size_t rowsPerPage = 4;
+constexpr float listInset = 21.f;
+constexpr float listBottom = 29.f;
+constexpr float listTop = 88.f;
+constexpr float rowHeight = 36.f;
 constexpr size_t maxReplayBytes = 32 * 1024 * 1024;
 constexpr ccColor3B white{255, 255, 255};
 constexpr ccColor3B cream{255, 224, 172};
@@ -70,9 +75,8 @@ CCMenuItemSpriteExtra* gameButton(CCMenu* menu, char const* title, CCPoint point
     return action(menu, appearance, point, std::move(callback));
 }
 
-CCMenuItemSpriteExtra* arrow(CCMenu* menu, CCPoint point, Function<void()> callback, bool flip = false) {
+CCMenuItemSpriteExtra* backButton(CCMenu* menu, CCPoint point, Function<void()> callback) {
     auto sprite = CCSprite::createWithSpriteFrameName("GJ_arrow_02_001.png");
-    sprite->setFlipX(flip);
     sprite->setScale(.7f);
     return action(menu, sprite, point, std::move(callback));
 }
@@ -144,10 +148,9 @@ private:
         m_controls->setPosition({0, 0});
         m_mainLayer->addChild(m_controls, 2);
 
-        m_back = arrow(m_controls, {23.f, h - 17.f}, [this] {
+        m_back = backButton(m_controls, {23.f, h - 17.f}, [this] {
             m_levelOnly = false;
             m_filter = 0;
-            m_page = 0;
             updateView();
         });
 
@@ -159,21 +162,23 @@ private:
             auto first = m_query.find_first_not_of(" \t");
             m_query = first == std::string::npos ? std::string{} :
                 m_query.substr(first, m_query.find_last_not_of(" \t") - first + 1);
-            m_page = 0;
             drawRows();
         });
         m_mainLayer->addChild(m_search, 2);
         m_subtitle = label("", {w / 2, h - 44.f}, w - 42.f, .72f, white, .5f, "goldFont.fnt");
         m_mainLayer->addChild(m_subtitle);
 
-        m_prev = arrow(m_controls, {28.f, 16.f}, [this] {
-            if (m_page > 0) --m_page;
-            drawRows();
-        });
-        m_next = arrow(m_controls, {w - 28.f, 16.f}, [this] {
-            ++m_page;
-            drawRows();
-        }, true);
+        auto viewport = CCSize{w - 2.f * listInset - 9.f, h - listTop - listBottom};
+        m_list = ScrollLayer::create(viewport);
+        m_list->setID("macro-list");
+        m_list->setPosition({listInset + viewport.width / 2.f, listBottom + viewport.height / 2.f});
+        m_list->setStealingTouches(true);
+        m_mainLayer->addChild(m_list, 1);
+
+        m_scrollbar = Scrollbar::create(m_list, Scrollbar::Style::GDScrollbar);
+        m_scrollbar->setPosition({w - listInset - 3.f, listBottom + viewport.height / 2.f});
+        m_mainLayer->addChild(m_scrollbar, 2);
+
         m_footer = label("", {w / 2, 16.f}, w - 99.f, .48f, cream);
         m_mainLayer->addChild(m_footer);
 
@@ -202,7 +207,6 @@ private:
                         auto browser = weak.lock();
                         if (!browser || !browser->getParent()) return;
                         browser->m_filter = i;
-                        browser->m_page = 0;
                         browser->updateView();
                     });
                 }, i == m_filter ? "GJ_button_01.png" : "GJ_button_05.png");
@@ -214,14 +218,14 @@ private:
         auto revision = Catalog::get().revision();
         if (m_seenRevision == revision) return;
         m_seenRevision = revision;
-        drawRows();
+        drawRows(true);
     }
 
-    void drawRows() {
-        if (m_rows) m_rows->removeFromParent();
-        m_rows = CCMenu::create();
-        m_rows->setPosition({0, 0});
-        m_mainLayer->addChild(m_rows, 1);
+    void drawRows(bool keepOffset = false) {
+        auto offset = keepOffset ? m_list->getScrollFromTop() : 0.f;
+        auto viewport = m_list->getContentSize();
+        auto content = m_list->m_contentLayer;
+        content->removeAllChildren();
 
         auto& catalog = Catalog::get();
         std::vector<SelectedRecording> matches;
@@ -241,57 +245,56 @@ private:
             }
         }
 
-        auto width = m_size.width;
-        auto pages = std::max<size_t>(1, (matches.size() + rowsPerPage - 1) / rowsPerPage);
-        m_page = std::min(m_page, pages - 1);
-        m_prev->setVisible(m_page > 0);
-        m_next->setVisible(m_page + 1 < pages);
+        auto totalHeight = std::max(viewport.height, static_cast<float>(matches.size()) * rowHeight);
+        content->setContentSize({viewport.width, totalHeight});
+        auto scrollable = totalHeight > viewport.height;
+        m_scrollbar->setVisible(scrollable);
+        m_list->enableScrollWheel(scrollable);
         m_footer->setString(matches.empty() ? "" :
-            fmt::format("{} / {}   -   {} {}", m_page + 1, pages, matches.size(),
-                matches.size() == 1 ? "recording" : "recordings").c_str());
+            fmt::format("{} {}", matches.size(), matches.size() == 1 ? "recording" : "recordings").c_str());
         if (matches.empty()) {
             auto message = "No matching recordings.";
             if (m_levelOnly && !m_levelId) message = "No macros for this level.";
             else if (!catalog.hasSnapshot()) {
                 message = catalog.refreshing() ? "Loading macros..." : "Could not load the catalog.";
             } else if (m_levelOnly && !hasLevelRecordings) message = "No macros for this level.";
-            m_rows->addChild(label(message, {width / 2, m_size.height / 2 - 22.f}, width - 36.f, .57f, cream));
-            return;
+            content->addChild(label(message, {viewport.width / 2.f, viewport.height / 2.f},
+                viewport.width - 16.f, .57f, cream));
         }
 
-        auto start = m_page * rowsPerPage;
-        auto end = std::min(start + rowsPerPage, matches.size());
-        auto step = (m_size.height - 117.f) / static_cast<float>(rowsPerPage);
-        for (auto index = start; index < end; ++index) {
-            auto y = m_size.height - 88.f - step * (static_cast<float>(index - start) + .5f);
-            drawRow(*matches[index].level, *matches[index].recording, y, step - 1.f, index % 2 == 0);
+        for (size_t index = 0; index < matches.size(); ++index) {
+            auto bottom = totalHeight - rowHeight * static_cast<float>(index + 1);
+            drawRow(*matches[index].level, *matches[index].recording, viewport.width, bottom, index % 2 == 0);
         }
+        m_list->scrollToFromTop(offset);
     }
 
-    void drawRow(Level const& level, Recording const& recording, float y, float height, bool light) {
-        auto w = m_size.width;
-        constexpr float inset = 21.f;
+    void drawRow(Level const& level, Recording const& recording, float width, float bottom, bool light) {
         constexpr float downloadWidth = 66.f;
         constexpr float viewWidth = 42.f;
-        auto downloadX = w - inset - 8.f - downloadWidth / 2.f;
+        auto downloadX = width - 8.f - downloadWidth / 2.f;
         auto viewX = downloadX - downloadWidth / 2.f - 8.f - viewWidth / 2.f;
-        auto textWidth = (m_levelOnly ? downloadX - downloadWidth / 2.f : viewX - viewWidth / 2.f) -
-            inset - 18.f;
-        auto row = CCLayerColor::create(light ? rowLight : rowDark, w - 2.f * inset, height);
-        row->setPosition({inset, y - height / 2.f});
-        m_rows->addChild(row);
+        auto textWidth = (m_levelOnly ? downloadX - downloadWidth / 2.f : viewX - viewWidth / 2.f) - 18.f;
+        auto row = CCLayerColor::create(light ? rowLight : rowDark, width, rowHeight - 1.f);
+        row->setAnchorPoint({0, 0});
+        row->setPosition({0, bottom});
+        m_list->m_contentLayer->addChild(row);
         auto const& title = m_levelOnly ? recording.recorder : level.name;
         auto detail = fmt::format("{}  -  {} FPS", m_levelOnly ? recording.author : recording.recorder,
             recording.fps);
         if (!m_levelOnly && !recording.author.empty()) detail += "  -  " + recording.author;
-        row->addChild(label(title, {10.f, height * .71f}, textWidth, .54f, white, 0.f));
-        row->addChild(label(std::move(detail), {10.f, height * .28f}, textWidth, .55f,
+        row->addChild(label(title, {10.f, rowHeight * .71f}, textWidth, .54f, white, 0.f));
+        row->addChild(label(std::move(detail), {10.f, rowHeight * .28f}, textWidth, .55f,
             cream, 0.f, "chatFont.fnt"));
+
+        auto menu = CCMenu::create();
+        menu->setPosition({0, 0});
+        row->addChild(menu, 1);
         if (!m_levelOnly && level.gameId() > 0) {
-            gameButton(m_rows, "View", {viewX, y}, viewWidth,
+            gameButton(menu, "View", {viewX, rowHeight / 2.f}, viewWidth,
                 [this, id = level.gameId(), name = level.name] { openLevel(id, name); }, "GJ_button_02.png");
         }
-        gameButton(m_rows, "Download", {downloadX, y}, downloadWidth,
+        gameButton(menu, "Download", {downloadX, rowHeight / 2.f}, downloadWidth,
             [this, name = level.name, recording] { download(name, recording); });
     }
 
@@ -417,7 +420,6 @@ private:
     int m_levelId = 0;
     bool m_levelOnly = false;
     size_t m_filter = 0;
-    size_t m_page = 0;
     std::uint64_t m_seenRevision = 0;
     std::string m_levelName;
     std::string m_query;
@@ -426,10 +428,9 @@ private:
     Label* m_footer = nullptr;
     CCMenu* m_controls = nullptr;
     CCMenu* m_filters = nullptr;
-    CCMenu* m_rows = nullptr;
+    ScrollLayer* m_list = nullptr;
+    Scrollbar* m_scrollbar = nullptr;
     CCMenuItemSpriteExtra* m_back = nullptr;
-    CCMenuItemSpriteExtra* m_prev = nullptr;
-    CCMenuItemSpriteExtra* m_next = nullptr;
     async::TaskHolder<web::WebResponse> m_download;
 };
 

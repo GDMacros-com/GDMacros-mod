@@ -1,4 +1,5 @@
 #include "ReplayFiles.hpp"
+#include "ReplayNames.hpp"
 
 #include <Windows.h>
 #include <Shellapi.h>
@@ -57,12 +58,7 @@ std::wstring filenameStem(std::string_view name) {
     return stem;
 }
 
-fs::path replayPath(ReplayTarget const& target, std::wstring const& stem, int copy = 1) {
-    auto filename = stem;
-    if (copy > 1) filename += L" (" + std::to_wstring(copy) + L")";
-    filename += target.extension;
-    return target.folder / filename;
-}
+
 } // namespace
 
 Result<ReplayTarget> recorderTarget(std::string_view name) {
@@ -78,7 +74,7 @@ Result<ReplayTarget> recorderTarget(std::string_view name) {
 }
 
 Result<std::optional<fs::path>> existingReplay(std::string_view levelName, ReplayTarget const& target) {
-    auto path = replayPath(target, filenameStem(levelName));
+    auto path = target.folder / replayFilename(filenameStem(levelName), target.extension);
     std::error_code error;
     auto exists = fs::exists(path, error);
     if (error) return Err("Could not check the replay destination.");
@@ -100,7 +96,11 @@ Result<fs::path> saveReplay(ByteSpan bytes, std::string_view levelName, ReplayTa
     auto first = numberedCopy ? 2 : 1;
     auto last = numberedCopy ? 999 : 1;
     for (int copy = first; copy <= last; ++copy) {
-        auto path = replayPath(target, stem, copy);
+        auto filename = replayFilename(stem, target.extension, copy);
+        if (filename.extension().native() != target.extension || !filename.stem().native().starts_with(stem)) {
+            return Err("Could not construct a valid replay filename.");
+        }
+        auto path = target.folder / filename;
 
         std::error_code error;
         if (fs::exists(path, error)) {
