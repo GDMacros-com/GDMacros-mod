@@ -5,8 +5,14 @@ on:
     - cron: '15 9,21 * * *'
       timezone: Europe/Amsterdam
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Preview the report without posting to Discord
+        type: boolean
+        default: false
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
@@ -14,33 +20,50 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     steps:
-      - name: Report release downloads
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Gather release downloads
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+        run: |
+          REPORT_DIR="$RUNNER_TEMP/download-stats"
+          echo "REPORT_DIR=$REPORT_DIR" >> "$GITHUB_ENV"
+          mkdir -p "$REPORT_DIR"
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$REPORT_DIR/releases.json"
+
+          previous_run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=download-stats-snapshot&per_page=30" \
+            --jq '[.artifacts[] | select(.expired | not) | select(.workflow_run.head_branch == "main")] | max_by(.created_at) | .workflow_run.id // empty')
+          if [[ -n "$previous_run" ]]; then
+            gh run download "$previous_run" --name download-stats-snapshot --dir "$REPORT_DIR/previous"
+          fi
+      - name: Build Discord embed
+        env:
+          DISCORD_RECIPIENTS: ${{ secrets.DISCORD_DOWNLOAD_STATS_MENTIONS }}
+        run: python3 .github/scripts/download-stats.py
+      - name: Post the report to Discord
+        id: discord
+        if: ${{ !inputs.dry_run }}
+        shell: bash
+        env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_DOWNLOAD_STATS_WEBHOOK }}
         run: |
-          report=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -s -er '
-            [.[][] | select(.draft | not) | {
-              tag: .tag_name,
-              published: .published_at,
-              downloads: ([.assets[] | select(.name == "gdmacros.public.geode") | .download_count] | add)
-            } | select(.downloads != null)]
-            | sort_by(.published) | reverse
-            | (map(.downloads) | add // 0) as $total
-            | ["**GD Macros Mod downloads**", "Total on GitHub **\($total)**"]
-              + (.[0:5] | map("- \(.tag) · \(.downloads)"))
-            | join("\n")
-          ')
-          printf '%s\n' "$report" >> "$GITHUB_STEP_SUMMARY"
-
           if [[ -z "$DISCORD_WEBHOOK_URL" ]]; then
             echo "Discord delivery is pending the DISCORD_DOWNLOAD_STATS_WEBHOOK secret." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
 
-          payload=$(jq -n --arg content "$report" '{content: $content, allowed_mentions: {parse: []}}')
           curl --silent --show-error --fail --max-time 15 --proto '=https' \
-            --header 'Content-Type: application/json' --data "$payload" \
+            --header 'Content-Type: application/json' --data-binary "@$REPORT_DIR/payload.json" \
             --url "$DISCORD_WEBHOOK_URL" --url-query 'wait=true' \
             | jq -er 'select(.id | type == "string") | "Discord confirmed message \(.id)."'
+          echo "posted=true" >> "$GITHUB_OUTPUT"
+      - name: Save download totals for the next report
+        if: steps.discord.outputs.posted == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: download-stats-snapshot
+          path: ${{ env.REPORT_DIR }}/download-stats-snapshot.json
+          if-no-files-found: error
+          retention-days: 7
