@@ -83,7 +83,7 @@ CCMenuItemSpriteExtra* backButton(CCMenu* menu, CCPoint point, Function<void()> 
 
 std::string replayResponseError(web::WebResponse const& response) {
     if (response.code() != 200 || response.data().empty() || response.data().size() > maxReplayBytes) {
-        return "The file host did not return a usable replay.";
+        return "Couldn't download this replay.";
     }
     auto contentType = response.header("Content-Type");
     if (contentType && lowercase(std::string(contentType->data(), contentType->size())).starts_with("text/html")) {
@@ -95,7 +95,7 @@ std::string replayResponseError(web::WebResponse const& response) {
     auto first = prefix.find_first_not_of(" \r\n\t");
     auto body = first == std::string::npos ? std::string_view{} : std::string_view(prefix).substr(first);
     if (body.starts_with("<!doctype html") || body.starts_with("<html") || body.starts_with("<?xml")) {
-        return "This host returned a page instead of a replay.";
+        return "The link opened a page instead of a replay file.";
     }
     return {};
 }
@@ -145,6 +145,7 @@ private:
         auto w = m_size.width;
         auto h = m_size.height;
         m_controls = CCMenu::create();
+        m_controls->setID("catalog-controls"_spr);
         m_controls->setPosition({0, 0});
         m_mainLayer->addChild(m_controls, 2);
 
@@ -154,7 +155,8 @@ private:
             updateView();
         });
 
-        m_search = TextInput::create(CCSize{w - 44.f, 24.f}, "Search levels or players", "bigFont.fnt");
+        m_search = TextInput::create(CCSize{w - 44.f, 24.f}, "Search macros", "bigFont.fnt");
+        m_search->setID("catalog-search"_spr);
         m_search->setPosition({w / 2, h - 44.f});
         m_search->setMaxCharCount(80);
         m_search->setCallback([this](std::string const& value) {
@@ -170,12 +172,13 @@ private:
 
         auto viewport = CCSize{w - 2.f * listInset - 9.f, h - listTop - listBottom};
         m_list = ScrollLayer::create(viewport);
-        m_list->setID("macro-list");
+        m_list->setID("macro-list"_spr);
         m_list->setPosition({listInset + viewport.width / 2.f, listBottom + viewport.height / 2.f});
         m_list->setStealingTouches(true);
         m_mainLayer->addChild(m_list, 1);
 
         m_scrollbar = Scrollbar::create(m_list, Scrollbar::Style::GDScrollbar);
+        m_scrollbar->setID("catalog-scrollbar"_spr);
         m_scrollbar->setPosition({w - listInset - 3.f, listBottom + viewport.height / 2.f});
         m_mainLayer->addChild(m_scrollbar, 2);
 
@@ -196,6 +199,7 @@ private:
 
         if (m_filters) m_filters->removeFromParent();
         m_filters = CCMenu::create();
+        m_filters->setID("recorder-filters"_spr);
         m_filters->setPosition({0, 0});
         m_mainLayer->addChild(m_filters, 2);
         constexpr float inset = 21.f;
@@ -209,7 +213,8 @@ private:
                         browser->m_filter = i;
                         browser->updateView();
                     });
-                }, i == m_filter ? "GJ_button_01.png" : "GJ_button_05.png");
+                }, i == m_filter ? "GJ_button_01.png" : "GJ_button_05.png")
+                ->setID(fmt::format("{}-{}", "recorder-filter"_spr, i));
         }
         drawRows();
     }
@@ -264,18 +269,19 @@ private:
 
         for (size_t index = 0; index < matches.size(); ++index) {
             auto bottom = totalHeight - rowHeight * static_cast<float>(index + 1);
-            drawRow(*matches[index].level, *matches[index].recording, viewport.width, bottom, index % 2 == 0);
+            drawRow(*matches[index].level, *matches[index].recording, viewport.width, bottom, index);
         }
         m_list->scrollToFromTop(offset);
     }
 
-    void drawRow(Level const& level, Recording const& recording, float width, float bottom, bool light) {
+    void drawRow(Level const& level, Recording const& recording, float width, float bottom, size_t index) {
         constexpr float downloadWidth = 66.f;
         constexpr float viewWidth = 42.f;
         auto downloadX = width - 8.f - downloadWidth / 2.f;
         auto viewX = downloadX - downloadWidth / 2.f - 8.f - viewWidth / 2.f;
         auto textWidth = (m_levelOnly ? downloadX - downloadWidth / 2.f : viewX - viewWidth / 2.f) - 18.f;
-        auto row = CCLayerColor::create(light ? rowLight : rowDark, width, rowHeight - 1.f);
+        auto row = CCLayerColor::create(index % 2 == 0 ? rowLight : rowDark, width, rowHeight - 1.f);
+        row->setID(fmt::format("{}-{}", "macro-row"_spr, index));
         row->setAnchorPoint({0, 0});
         row->setPosition({0, bottom});
         m_list->m_contentLayer->addChild(row);
@@ -288,14 +294,16 @@ private:
             cream, 0.f, "chatFont.fnt"));
 
         auto menu = CCMenu::create();
+        menu->setID("replay-actions"_spr);
         menu->setPosition({0, 0});
         row->addChild(menu, 1);
         if (!m_levelOnly && level.gameId() > 0) {
             gameButton(menu, "View", {viewX, rowHeight / 2.f}, viewWidth,
-                [this, id = level.gameId(), name = level.name] { openLevel(id, name); }, "GJ_button_02.png");
+                [this, id = level.gameId(), name = level.name] { openLevel(id, name); }, "GJ_button_02.png")
+                ->setID("view-level"_spr);
         }
         gameButton(menu, "Download", {downloadX, rowHeight / 2.f}, downloadWidth,
-            [this, name = level.name, recording] { download(name, recording); });
+            [this, name = level.name, recording] { download(name, recording); })->setID("download-replay"_spr);
     }
 
     void openLevel(int id, std::string const& name) {
@@ -304,7 +312,7 @@ private:
                 onClose(nullptr);
                 return;
             }
-            createQuickPopup("Open another level?", "Your current run will end.", "Stay", "Open level",
+            createQuickPopup("Leave this level?", "Opening another level will end your run.", "Stay", "Leave",
                 [weak = WeakRef<Browser>(this), id, name](auto*, bool confirmed) {
                     if (auto browser = weak.lock(); confirmed && browser) browser->navigate(id, name);
                 });
@@ -324,7 +332,7 @@ private:
         }
         auto scene = LevelInfoLayer::scene(level, false);
         if (!scene) {
-            FLAlertLayer::create("GD Macros", "Geometry Dash could not open this level.", "OK")->show();
+            FLAlertLayer::create("GD Macros", "Couldn't open this level.", "OK")->show();
             return;
         }
 
@@ -336,7 +344,7 @@ private:
 
     void download(std::string const& name, Recording const& recording) {
         if (!gdmacros::isHttps(recording.url)) {
-            FLAlertLayer::create("Download unavailable", "This recording has an invalid download link.", "OK")->show();
+            FLAlertLayer::create("Download unavailable", "The replay link is invalid.", "OK")->show();
             return;
         }
         if (m_download.isPending()) return;
@@ -354,7 +362,7 @@ private:
         if (existing.unwrap()) {
             auto path = std::move(*existing.unwrap());
             auto filename = gdmacros::displayPath(path.filename());
-            createQuickPopup("Replay already exists", fmt::format("{} already exists in the {} replay folder.",
+            createQuickPopup("Replay already exists", fmt::format("{} is already in your {} replays.",
                 filename, recording.recorder), "Show existing", "Save copy",
                 [weak = WeakRef<Browser>(this), path = std::move(path), name, recording,
                     destination = std::move(destination)](auto*, bool saveCopy) {
@@ -372,7 +380,7 @@ private:
     void startDownload(std::string const& name, Recording const& recording, gdmacros::ReplayTarget target,
         bool numberedCopy) {
         if (m_download.isPending()) return;
-        auto wait = createQuickPopup("Downloading replay", "Saving the original replay file.", "Cancel", nullptr,
+        auto wait = createQuickPopup("Downloading", fmt::format("Downloading {} for {}...", name, recording.recorder), "Cancel", nullptr,
             [weak = WeakRef<Browser>(this)](auto*, bool) {
                 if (auto browser = weak.lock()) browser->m_download.cancel();
             });
@@ -395,7 +403,7 @@ private:
                 }
                 auto path = std::move(saved).unwrap();
                 auto filename = gdmacros::displayPath(path.filename());
-                createQuickPopup("Replay saved", fmt::format("{}\n\n{} replay folder", filename, recorder),
+                createQuickPopup("Replay saved", fmt::format("{}\n\nSaved in {} replays.", filename, recorder),
                     "Done", "Open folder", [path = std::move(path)](auto*, bool open) {
                         if (open) showReplayLocation(path);
                     }, true, true);
