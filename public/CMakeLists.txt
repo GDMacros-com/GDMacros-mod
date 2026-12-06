@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(GDMacrosPublic VERSION 0.1.2 LANGUAGES CXX)
+project(GDMacrosPublic VERSION 0.1.3 LANGUAGES CXX)
 
 if(NOT DEFINED ENV{GEODE_SDK})
     message(FATAL_ERROR "Set GEODE_SDK to the Geode 6.1.0 SDK directory.")
