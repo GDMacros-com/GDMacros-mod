@@ -4,7 +4,7 @@ Find and download [GDMacros.com](https://www.gdmacros.com/) replays in Geometry 
 
 ## Install
 
-Download the package from the latest successful [Windows build](https://github.com/GDMacros-com/GDMacros-mod/actions/workflows/package-windows.yml?query=branch%3Amain+is%3Asuccess). Extract the .geode file and use **Install from File** in Geode.
+Download the .geode file from [Releases](https://github.com/GDMacros-com/GDMacros-mod/releases) and use **Install from File** in Geode. Each release lists the game and Geode versions it supports.
 
 ## In game
 
@@ -12,4 +12,4 @@ Click the globe icon on the main menu to browse all replays, or open it from the
 
 ## Help
 
-[Report a bug](https://github.com/GDMacros-com/GDMacros-mod/issues) · [Build instructions](.github/workflows/package-windows.yml) · [MIT License](LICENSE)
+[Report a bug](https://github.com/GDMacros-com/GDMacros-mod/issues) · [Build instructions](BUILD.md) · [MIT License](LICENSE)
