@@ -1,0 +1,64 @@
+name: Package Windows mod
+
+on:
+  push:
+    paths:
+      - public/**
+      - .github/workflows/package-windows.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: geode-sdk/geode
+          ref: v6.1.0
+          path: geode-sdk
+      - uses: actions/checkout@v4
+        with:
+          repository: geode-sdk/bindings
+          ref: c6ebc0888048bebfb55dabb91b9676604317208e
+          path: geode-bindings
+      - name: Install Geode CLI and loader link library
+        shell: pwsh
+        run: |
+          $base = 'https://github.com/geode-sdk'
+          Invoke-WebRequest "$base/cli/releases/download/v4.0.2/geode-cli-v4.0.2-win.zip" -OutFile "${{ runner.temp }}/geode-cli.zip"
+          Expand-Archive "${{ runner.temp }}/geode-cli.zip" "${{ runner.temp }}/geode-cli"
+          Invoke-WebRequest "$base/geode/releases/download/v6.1.0/geode-v6.1.0-win.zip" -OutFile "${{ runner.temp }}/geode-win.zip"
+          Expand-Archive "${{ runner.temp }}/geode-win.zip" "${{ runner.temp }}/geode-win"
+          $library = Get-ChildItem "${{ runner.temp }}/geode-win" -Recurse -Filter Geode.lib | Select-Object -First 1
+          if (!$library) { throw 'Geode.lib is missing from the release' }
+          New-Item -ItemType Directory -Force geode-sdk/bin/6.1.0 | Out-Null
+          Copy-Item $library.FullName geode-sdk/bin/6.1.0/
+          $cli = Get-ChildItem "${{ runner.temp }}/geode-cli" -Recurse -Filter geode.exe | Select-Object -First 1
+          if (!$cli) { throw 'Geode CLI was not extracted' }
+          $cli.Directory.FullName >> $env:GITHUB_PATH
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+          toolset: '14.44'
+      - name: Build and package
+        shell: pwsh
+        run: |
+          $env:GEODE_SDK = (Resolve-Path geode-sdk).Path
+          $env:GEODE_BINDINGS_REPO_PATH = (Resolve-Path geode-bindings).Path
+          $profile = "${{ runner.temp }}/geode-profile"
+          New-Item -ItemType Directory -Force "$profile/geode/mods" | Out-Null
+          geode profile add --name CI "$profile"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake -S public -B public/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl -DGEODE_TARGET_PLATFORM=Win64
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build public/build --config Release --parallel 2
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gdmacros-public-windows
+          path: public/build/gdmacros.public.geode
+          if-no-files-found: error
