@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(GDMacrosPublic VERSION 0.1.1 LANGUAGES CXX)
+project(GDMacrosPublic VERSION 0.1.2 LANGUAGES CXX)
 
 if(NOT DEFINED ENV{GEODE_SDK})
     message(FATAL_ERROR "Set GEODE_SDK to the Geode 6.1.0 SDK directory.")
@@ -11,4 +11,4 @@ add_subdirectory("$ENV{GEODE_SDK}" ${CMAKE_CURRENT_BINARY_DIR}/geode)
 
 add_library(${PROJECT_NAME} SHARED src/Catalog.cpp src/Public.cpp src/ReplayFiles.cpp)
 setup_geode_mod(${PROJECT_NAME})
-target_link_libraries(${PROJECT_NAME} shell32 ole32 uuid)
+target_link_libraries(${PROJECT_NAME} shell32)

@@ -4,7 +4,7 @@ Browse the GDMacros catalog inside Geometry Dash. The Windows build targets Geom
 
 - The blue globe in the home menu opens the full catalog. Use **Level** to open the corresponding level in Geometry Dash.
 - The blue globe in the pause menu opens recordings for the active level. **Back** opens the full catalog.
-- **Download** saves the original replay by level name to **Downloads / GD Macros** and offers **Open folder**. Duplicate names get a number. Import the file with the recorder shown in the catalog.
+- **Download** saves the original replay by level name directly to the listed Geode recorder's replay folder and offers **Open folder**. Duplicate names get a number. Install the matching recorder through Geode before downloading its files.
 
 The two menus share a local catalog. Opening the catalog can refresh it in the background when the last successful refresh is at least an hour old. Search, filters, and pagination use the cached data. A failed refresh keeps the last complete copy and waits five minutes before trying again. Downloads go to the original file host.
 

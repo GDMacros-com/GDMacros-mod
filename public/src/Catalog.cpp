@@ -44,13 +44,6 @@ int Level::gameId() const {
     return result.ec == std::errc{} && result.ptr == end && value > 0 ? value : 0;
 }
 
-std::string_view replayExtension(std::string_view recorder) {
-    if (recorder == "Mega Hack" || recorder == "Eclipse") return ".gdr2";
-    if (recorder == "zBot") return ".gdr";
-    if (recorder == "Silicate") return ".slc";
-    return {};
-}
-
 bool isHttps(std::string_view url) {
     return url.starts_with("https://") && url.size() > 8 &&
         url.find_first_of(" \t\r\n\\") == std::string_view::npos;
