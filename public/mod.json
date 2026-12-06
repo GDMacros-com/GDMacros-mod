@@ -3,7 +3,7 @@
   "gd": { "win": "2.2091" },
   "id": "gdmacros.public",
   "name": "GD Macros Public",
-  "version": "v0.1.3",
+  "version": "v0.1.4",
   "developer": "GDMacros.com",
   "description": "Browse the GD Macros catalog, find recordings for the current level, and download replay files.",
   "resources": { "sprites": ["resources/public-icon.png"] }

@@ -436,8 +436,12 @@ private:
 CCMenuItemSpriteExtra* menuButton(Function<void()> open, float diameter = 28.f) {
     auto sprite = CCSprite::create("public-icon.png"_spr);
     if (!sprite) return nullptr;
+    auto appearance = CCNode::create();
+    appearance->setContentSize({diameter, diameter});
     sprite->setScale(diameter / sprite->getContentHeight());
-    auto button = CCMenuItemExt::createSpriteExtra(sprite,
+    sprite->setPosition(appearance->getContentSize() / 2.f);
+    appearance->addChild(sprite);
+    auto button = CCMenuItemExt::createSpriteExtra(appearance,
         [open = std::move(open)](auto*) mutable { open(); });
     button->setID(buttonId);
     return button;
@@ -454,7 +458,8 @@ void addHomeButton(MenuLayer* layer) {
     if (layer->getChildByIDRecursive(buttonId)) return;
     auto row = layer->getChildByID("bottom-menu");
     auto settings = row ? row->getChildByID("settings-button") : nullptr;
-    auto referenceHeight = settings ? settings->getScaledContentSize().height : 0.f;
+    // The row applies its own scale after the button is inserted.
+    auto referenceHeight = settings ? settings->getContentSize().height : 0.f;
     auto button = menuButton([] { Browser::open(); }, referenceHeight > 0.f ? referenceHeight : 40.f);
     if (!button) return;
     if (row) {
