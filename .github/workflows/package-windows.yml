@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - public/**
+      - tests/replay-names.cpp
       - .github/workflows/package-windows.yml
   workflow_dispatch:
 
@@ -44,6 +45,13 @@ jobs:
         with:
           arch: x64
           toolset: '14.44'
+      - name: Check replay filenames
+        shell: pwsh
+        run: |
+          clang-cl /nologo /std:c++latest /EHsc /O2 tests/replay-names.cpp /Fo:"$env:RUNNER_TEMP/replay-names.obj" /Fe:"$env:RUNNER_TEMP/replay-names.exe"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "$env:RUNNER_TEMP/replay-names.exe"
+          exit $LASTEXITCODE
       - name: Build and package
         shell: pwsh
         run: |
