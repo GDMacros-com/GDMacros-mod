@@ -102,7 +102,8 @@ Result<std::string> saveReplay(web::WebResponse const& response, std::string con
     auto count = std::min<std::size_t>(bytes.size(), 128);
     auto prefix = lowercase(std::string(reinterpret_cast<char const*>(bytes.data()), count));
     auto first = prefix.find_first_not_of(" \r\n\t");
-    if (first != std::string::npos && prefix[first] == '<') {
+    auto body = first == std::string::npos ? std::string_view{} : std::string_view(prefix).substr(first);
+    if (body.starts_with("<!doctype html") || body.starts_with("<html") || body.starts_with("<?xml")) {
         return Err("This host returned a page instead of a replay.");
     }
 
@@ -112,7 +113,7 @@ Result<std::string> saveReplay(web::WebResponse const& response, std::string con
         auto filename = copy == 1
             ? fmt::format("{}{}", stem, extension) : fmt::format("{}-{}{}", stem, copy, extension);
         auto path = folder / filename;
-        if (asp::fs::exists(path)) continue;
+        if (path.exists()) continue;
         if (!file::writeBinarySafe(path, bytes)) return Err("Could not save the replay file.");
         return Ok(std::move(filename));
     }
@@ -218,10 +219,14 @@ private:
         auto step = (m_size.width - 32.f) / static_cast<float>(filters.size());
         for (size_t i = 0; i < filters.size(); ++i) {
             action(m_filters, filters[i], {16.f + step * (static_cast<float>(i) + .5f), m_size.height - 69.f},
-                step - 4.f, [this, i] {
-                    m_filter = i;
-                    m_page = 0;
-                    updateView();
+                step - 4.f, [weak = WeakRef<Browser>(this), i] {
+                    queueInMainThread([weak, i] {
+                        auto browser = weak.lock();
+                        if (!browser || !browser->getParent()) return;
+                        browser->m_filter = i;
+                        browser->m_page = 0;
+                        browser->updateView();
+                    });
                 }, i == m_filter);
         }
         drawRows();
@@ -357,7 +362,7 @@ private:
         auto wait = createQuickPopup("Downloading replay", "Saving the original replay file.", "Cancel", nullptr,
             [weak = WeakRef<Browser>(this)](auto*, bool) {
                 if (auto browser = weak.lock()) browser->m_download.cancel();
-            }, true, true);
+            });
         m_download.spawn("Download replay", web::WebRequest().timeout(asp::Duration::fromSecs(60)).get(recording.url),
             [weak = WeakRef<Browser>(this), wait = WeakRef<FLAlertLayer>(wait), stem = std::move(stem),
                 extension, url = recording.url](web::WebResponse response) {
