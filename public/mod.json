@@ -2,9 +2,18 @@
   "geode": "6.1.0",
   "gd": { "win": "2.2091" },
   "id": "gdmacros.public",
-  "name": "GD Macros Public",
-  "version": "v0.1.5",
+  "name": "GD Macros Mod",
+  "version": "v0.1.6",
   "developer": "GDMacros.com",
-  "description": "Browse the GD Macros catalog, find recordings for the current level, and download replay files.",
+  "description": "Find GD Macros replays and save them to your recorder's folder.",
+  "tags": ["utility", "online"],
+  "links": {
+    "homepage": "https://www.gdmacros.com/",
+    "source": "https://github.com/GDMacros-com/GDMacros-mod"
+  },
+  "issues": {
+    "info": "Report bugs on GitHub.",
+    "url": "https://github.com/GDMacros-com/GDMacros-mod/issues"
+  },
   "resources": { "sprites": ["resources/public-icon.png"] }
 }
