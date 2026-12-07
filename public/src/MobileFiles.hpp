@@ -7,8 +7,12 @@
 #include <fcntl.h>
 #include <unistd.h>
 
+#ifdef __ANDROID__
 #include <linux/fs.h>
 #include <sys/syscall.h>
+#else
+#include <cstdio>
+#endif
 
 namespace gdmacros::mobile {
 
@@ -57,7 +61,11 @@ enum class ReplayWrite { Saved, NameTaken, Failed };
 inline ReplayWrite saveReplay(std::filesystem::path const& path, std::span<unsigned char const> bytes) {
     StagedFile partial(path.parent_path(), bytes);
     if (!partial) return ReplayWrite::Failed;
+#ifdef __ANDROID__
     auto published = syscall(SYS_renameat2, AT_FDCWD, partial.path().c_str(), AT_FDCWD, path.c_str(), RENAME_NOREPLACE);
+#else
+    auto published = renamex_np(partial.path().c_str(), path.c_str(), RENAME_EXCL);
+#endif
     if (published == 0) return ReplayWrite::Saved;
     if (errno == EEXIST) return ReplayWrite::NameTaken;
     if (errno != ENOSYS && errno != EINVAL && errno != EOPNOTSUPP) return ReplayWrite::Failed;

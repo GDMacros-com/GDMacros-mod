@@ -1,6 +1,6 @@
 #include "UpdateCore.hpp"
 
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__APPLE__)
 #include "UpdateCrypto.hpp"
 #else
 #define NOMINMAX
@@ -32,7 +32,7 @@ bool decodeHex(std::string_view input, std::array<unsigned char, Size>& output) 
 }
 
 bool sha256(Bytes bytes, std::array<unsigned char, 32>& digest) {
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__APPLE__)
     return platformSha256(bytes, digest);
 #else
     return BCryptHash(BCRYPT_SHA256_ALG_HANDLE, nullptr, 0,
@@ -41,7 +41,7 @@ bool sha256(Bytes bytes, std::array<unsigned char, 32>& digest) {
 #endif
 }
 
-#ifndef __ANDROID__
+#if !defined(__ANDROID__) && !defined(__APPLE__)
 bool ordinaryFile(fs::path const& file) {
     auto attributes = GetFileAttributesW(file.c_str());
     return attributes != INVALID_FILE_ATTRIBUTES &&
@@ -78,7 +78,7 @@ bool stableVersion(std::string_view version) {
 
 bool verifySignature(std::string_view payload, std::string_view signature, std::string_view publicKey) {
     auto bytes = Bytes(reinterpret_cast<unsigned char const*>(payload.data()), payload.size());
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__APPLE__)
     std::array<unsigned char, 64> coordinates;
     std::array<unsigned char, 64> sig;
     return !payload.empty() && payload.size() <= maxManifestBytes &&
@@ -115,7 +115,7 @@ bool verifyPackage(Bytes bytes, std::size_t size, std::string_view digest) {
         decodeHex(digest, expected) && sha256(bytes, actual) && actual == expected;
 }
 
-#ifndef __ANDROID__
+#if !defined(__ANDROID__) && !defined(__APPLE__)
 bool installPackage(fs::path const& mods, fs::path const& installed, Bytes bytes,
     PackageCheck validate, void const* context, fs::path const&) {
     std::error_code error;
