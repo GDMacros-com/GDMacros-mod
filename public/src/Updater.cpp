@@ -9,8 +9,12 @@
 #include <Geode/utils/file.hpp>
 #include <Geode/utils/web.hpp>
 
+#ifdef GEODE_IS_ANDROID
+#include <Geode/cocos/platform/android/jni/JniHelper.h>
+#else
 #include <Windows.h>
 #include <Shellapi.h>
+#endif
 #include <optional>
 
 using namespace geode::prelude;
@@ -18,6 +22,16 @@ namespace fs = std::filesystem;
 
 namespace gdmacros {
 namespace {
+#ifdef GEODE_IS_ANDROID
+constexpr auto platform = "android";
+constexpr auto manifestAsset = "update-manifest-android.json";
+constexpr auto packageAsset = "gdmacros.public-android.geode";
+#else
+constexpr auto platform = "win";
+constexpr auto manifestAsset = "update-manifest.json";
+constexpr auto packageAsset = "gdmacros.public.geode";
+#endif
+
 struct Release {
     VersionInfo version;
     VersionInfo geode;
@@ -42,7 +56,7 @@ std::optional<Release> parseRelease(web::WebResponse const& response) {
     auto parsed = matjson::parse(payload);
     if (!parsed) return {};
     auto const& json = parsed.unwrap();
-    if (value(json, "id") != update::modId || value(json, "platform") != "win") return {};
+    if (value(json, "id") != update::modId || value(json, "platform") != platform) return {};
     auto game = value(json, "gd");
     auto tag = value(json, "version");
     auto requiredGeode = value(json, "geode");
@@ -63,10 +77,14 @@ std::optional<Release> parseRelease(web::WebResponse const& response) {
 
 bool validateArchive(fs::path const& path, void const* info) {
     auto const& release = *static_cast<Release const*>(info);
+#ifdef GEODE_IS_ANDROID
+    auto geodePath = asp::fs::Path(path.native());
+#else
     auto geodePath = asp::fs::Path::fromWide(path.native());
+#endif
     auto metadata = ModMetadata::createFromGeodeFile(geodePath);
     if (metadata.getID() != update::modId || !metadata.getErrors().empty()) return false;
-    if (path.extension() == L".geode") {
+    if (path.extension() == ".geode") {
         // Another game process may already have installed a different version.
         return metadata.getVersion() == Mod::get()->getVersion();
     }
@@ -79,6 +97,17 @@ bool validateArchive(fs::path const& path, void const* info) {
 }
 
 bool restartGame() {
+#ifdef GEODE_IS_ANDROID
+    JniMethodInfo method{};
+    if (!JniHelper::getStaticMethodInfo(method, "com/geode/launcher/utils/GeodeUtils", "restartGame", "()V")) {
+        auto vm = JniHelper::getJavaVM();
+        JNIEnv* env = nullptr;
+        if (vm && vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) == JNI_OK) env->ExceptionClear();
+        return false;
+    }
+    method.env->DeleteLocalRef(method.classID);
+    game::restart(true);
+#else
     auto directory = dirs::getGameDir().native();
     auto helper = fs::path(directory) / L"GeodeUpdater.exe";
     std::error_code error;
@@ -92,6 +121,7 @@ bool restartGame() {
     auto result = ShellExecuteW(nullptr, L"open", helper.c_str(), arguments.c_str(), directory.c_str(), SW_HIDE);
     if (reinterpret_cast<INT_PTR>(result) <= 32) return false;
     game::exit(true);
+#endif
     return true;
 }
 
@@ -103,7 +133,7 @@ public:
             m_checked = true;
             m_request.spawn("Check for GD Macros update",
                 web::WebRequest().timeout(asp::Duration::fromSecs(10))
-                    .get(fmt::format("{}/latest/download/update-manifest.json", update::releases)),
+                    .get(fmt::format("{}/latest/download/{}", update::releases, manifestAsset)),
                 [this](web::WebResponse response) { m_release = parseRelease(response); });
         }
         // The menu owns this action. While a level or another scene is open, it cannot show an update.
@@ -147,8 +177,8 @@ private:
     }
 
     void download(Release release) {
-        auto url = fmt::format("{}/download/{}/{}.geode", update::releases,
-            release.version.toVString(), update::modId);
+        auto url = fmt::format("{}/download/{}/{}", update::releases,
+            release.version.toVString(), packageAsset);
         m_download.spawn("Download GD Macros update",
             web::WebRequest().timeout(asp::Duration::fromSecs(45)).get(url),
             [this, release = std::move(release)](web::WebResponse response) {

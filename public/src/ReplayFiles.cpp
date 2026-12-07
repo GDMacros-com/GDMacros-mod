@@ -1,10 +1,17 @@
 #include "ReplayFiles.hpp"
 #include "ReplayNames.hpp"
 
+#ifdef GEODE_IS_ANDROID
+#include "AndroidFiles.hpp"
+#include <linux/fs.h>
+#include <sys/syscall.h>
+#else
 #include <Windows.h>
 #include <Shellapi.h>
+#endif
 #include <algorithm>
 #include <cwctype>
+#include <limits>
 
 using namespace geode::prelude;
 namespace fs = std::filesystem;
@@ -14,10 +21,52 @@ namespace {
 struct Recorder {
     std::string_view name;
     std::string_view modId;
-    std::wstring_view extension;
+    std::basic_string_view<fs::path::value_type> extension;
     bool usePersistentFolder = false;
 };
 
+#ifdef GEODE_IS_ANDROID
+constexpr Recorder recorders[] = {
+    {"Mega Hack", "absolllute.megahack", ".gdr2"},
+    {"Eclipse", "eclipse.eclipse-menu", ".gdr2"},
+    {"zBot", "fig.zbot", ".gdr"},
+    {"Silicate", "peony.silicate", ".slc", true},
+};
+
+std::string filenameStem(std::string_view name) {
+    constexpr std::size_t maxBytes = 120;
+    auto length = std::min(maxBytes, name.size());
+    // Avoid ending the filename in the middle of a UTF-8 code point.
+    while (length < name.size() && length && (static_cast<unsigned char>(name[length]) & 0xc0) == 0x80) --length;
+    std::string stem(name.substr(0, length));
+    for (auto& ch : stem) {
+        if (static_cast<unsigned char>(ch) < 32 || std::string_view("<>:\"/\\|?*").find(ch) != std::string_view::npos) {
+            ch = '_';
+        }
+    }
+    while (!stem.empty() && (stem.back() == '.' || stem.back() == ' ')) stem.pop_back();
+    return stem.empty() ? "Replay" : stem;
+}
+
+enum class ReplayWrite { Saved, NameTaken, Failed };
+
+ReplayWrite saveAndroidReplay(fs::path const& path, ByteSpan bytes) {
+    android::StagedFile partial(path.parent_path(), bytes);
+    if (!partial) return ReplayWrite::Failed;
+    if (syscall(SYS_renameat2, AT_FDCWD, partial.path().c_str(), AT_FDCWD, path.c_str(), RENAME_NOREPLACE) == 0) {
+        return ReplayWrite::Saved;
+    }
+    if (errno == EEXIST) return ReplayWrite::NameTaken;
+    if (errno != ENOSYS && errno != EINVAL && errno != EOPNOTSUPP) return ReplayWrite::Failed;
+
+    // Some emulated-storage filesystems do not support RENAME_NOREPLACE. Reserve the name exclusively.
+    auto fd = open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    if (fd < 0) return errno == EEXIST ? ReplayWrite::NameTaken : ReplayWrite::Failed;
+    if (android::writeAndClose(fd, bytes)) return ReplayWrite::Saved;
+    unlink(path.c_str());
+    return ReplayWrite::Failed;
+}
+#else
 constexpr Recorder recorders[] = {
     {"Mega Hack", "absolllute.megahack", L".gdr2"},
     {"Eclipse", "eclipse.eclipse-menu", L".gdr2"},
@@ -57,7 +106,7 @@ std::wstring filenameStem(std::string_view name) {
     }
     return stem;
 }
-
+#endif
 
 } // namespace
 
@@ -68,7 +117,7 @@ Result<ReplayTarget> recorderTarget(std::string_view name) {
         if (!mod) return Err(fmt::format("Install {} in Geode to save to its replay folder.", name));
         auto base = recorder.usePersistentFolder ? mod->getPersistentDir(false) : mod->getSaveDir();
         if (base.native().empty()) return Err(fmt::format("Could not locate the {} replay folder.", name));
-        return Ok(ReplayTarget{fs::path(base.native()) / L"replays", recorder.extension});
+        return Ok(ReplayTarget{fs::path(base.native()) / "replays", recorder.extension});
     }
     return Err(fmt::format("GD Macros could not locate a replay folder for {}.", name));
 }
@@ -85,13 +134,15 @@ Result<std::optional<fs::path>> existingReplay(std::string_view levelName, Repla
 
 Result<fs::path> saveReplay(ByteSpan bytes, std::string_view levelName, ReplayTarget const& target,
     bool numberedCopy) {
-    if (bytes.empty() || bytes.size() > MAXDWORD) return Err("The replay is empty or too large.");
+    if (bytes.empty() || bytes.size() > std::numeric_limits<std::uint32_t>::max()) return Err("The replay is empty or too large.");
     std::error_code folderError;
     fs::create_directories(target.folder, folderError);
     if (folderError) return Err("Could not create the recorder's replay folder.");
 
     auto stem = filenameStem(levelName);
+#ifndef GEODE_IS_ANDROID
     auto size = static_cast<DWORD>(bytes.size());
+#endif
     constexpr auto nameTaken = "This replay name became unavailable during the download. Try Download again.";
     auto first = numberedCopy ? 2 : 1;
     auto last = numberedCopy ? 999 : 1;
@@ -109,6 +160,14 @@ Result<fs::path> saveReplay(ByteSpan bytes, std::string_view levelName, ReplayTa
         }
         if (error) return Err("Could not check the replay destination.");
 
+#ifdef GEODE_IS_ANDROID
+        auto saved = saveAndroidReplay(path, bytes);
+        if (saved == ReplayWrite::NameTaken) {
+            if (numberedCopy) continue;
+            return Err(nameTaken);
+        }
+        if (saved == ReplayWrite::Failed) return Err("Android could not save the replay in the recorder's folder.");
+#else
         auto partial = path;
         partial += L".part-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64());
         auto handle = CreateFileW(partial.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
@@ -140,6 +199,7 @@ Result<fs::path> saveReplay(ByteSpan bytes, std::string_view levelName, ReplayTa
             }
             return Err("Windows could not finish saving the replay.");
         }
+#endif
         if (fs::file_size(path, error) != bytes.size() || error) {
             return Err("Could not verify the file in the recorder's replay folder.");
         }
@@ -155,6 +215,9 @@ std::string displayPath(fs::path const& path) {
 
 bool openReplayFolder(fs::path const& replay, bool selectFile) {
     auto folder = replay.parent_path();
+#ifdef GEODE_IS_ANDROID
+    return file::openFolder(asp::fs::Path(folder.native()));
+#else
     if (!selectFile && reinterpret_cast<INT_PTR>(
         ShellExecuteW(nullptr, L"open", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32) {
         return true;
@@ -167,6 +230,7 @@ bool openReplayFolder(fs::path const& replay, bool selectFile) {
         L"\"" + folder.native() + L"\"";
     return reinterpret_cast<INT_PTR>(
         ShellExecuteW(nullptr, L"open", explorer.c_str(), argument.c_str(), nullptr, SW_SHOWNORMAL)) > 32;
+#endif
 }
 
 } // namespace gdmacros
