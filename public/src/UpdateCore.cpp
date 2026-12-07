@@ -60,6 +60,19 @@ struct TempFile {
 #endif
 } // namespace
 
+std::string sha256Hex(std::string_view input) {
+    std::array<unsigned char, 32> digest{};
+    if (!sha256({reinterpret_cast<unsigned char const*>(input.data()), input.size()}, digest)) return {};
+    constexpr std::string_view hex = "0123456789abcdef";
+    std::string result;
+    result.reserve(digest.size() * 2);
+    for (auto byte : digest) {
+        result += hex[byte >> 4];
+        result += hex[byte & 15];
+    }
+    return result;
+}
+
 bool stableVersion(std::string_view version) {
     if (!version.starts_with('v')) return false;
     version.remove_prefix(1);

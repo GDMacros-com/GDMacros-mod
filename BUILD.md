@@ -1,5 +1,24 @@
 # Build GD Macros Mod
 
+## Publishing an update
+
+Every stable GitHub release needs a final `.geode` package and its signed update manifest for each platform. The site and updater use the latest stable release, so include all three platform pairs.
+
+| Platform | Package | Signed manifest |
+| --- | --- | --- |
+| Windows | `gdmacros.public.geode` | `update-manifest.json` |
+| Android | `gdmacros.public-android.geode` | `update-manifest-android.json` |
+| iOS | `gdmacros.public-ios.geode` | `update-manifest-ios.json` |
+
+1. Build the final packages. For each new build, match the version in the package to the GitHub release tag.
+2. Run [`New-UpdateManifest.ps1`](tools/New-UpdateManifest.ps1) once per final package. It hashes the exact file and embeds the signature in the manifest using the existing release signing key. Keep the private key in its protected local storage.
+3. Attach each package and its matching manifest before publishing. If a release carries forward an existing platform build, reuse that package and manifest as a pair and keep its original versioned download available.
+4. Verify the public package and manifest downloads from GitHub after publication. If the package bytes change, regenerate and sign its manifest before shipping it.
+
+```powershell
+./tools/New-UpdateManifest.ps1 -Package out/android/gdmacros.public-android.geode -OutputPath out/android/update-manifest-android.json
+```
+
 ## Windows
 
 Install CMake, Ninja, LLVM (clang-cl), the Visual Studio C++ toolchain and the Windows SDK. Set up the Geode CLI and SDK using the [Geode SDK guide](https://github.com/geode-sdk/docs/blob/main/getting-started/sdk.md). Use the Geode version in [public/mod.json](public/mod.json) and install the matching Windows loader libraries with the CLI.
@@ -36,8 +55,6 @@ geode package new public --binary out/android64/gdmacros.public.android64.so out
 
 Install the combined package from the Geode launcher. It contains both ARM architectures.
 
-For a stable release, sign `gdmacros.public-android.geode` with `tools/New-UpdateManifest.ps1` and attach it alongside `update-manifest-android.json`.
-
 ## iOS
 
 Use the Geode CLI, Ninja, CMake, and an Xcode toolchain with the iPhoneOS SDK. Set `GEODE_SDK` to the matching Geode SDK directory.
@@ -50,4 +67,4 @@ mkdir -p out/ios
 geode package new public --binary out/ios-build/gdmacros.public.ios.dylib --output out/ios/gdmacros.public-ios.geode
 ```
 
-Install the package through the [Geode iOS launcher](https://github.com/geode-sdk/ios-launcher/blob/main/INSTALL.md). For a stable release, sign `gdmacros.public-ios.geode` and attach it alongside `update-manifest-ios.json`. In JIT-less mode, the update prompt opens the release so the launcher can handle the installation and signing.
+Install the package through the [Geode iOS launcher](https://github.com/geode-sdk/ios-launcher/blob/main/INSTALL.md). In JIT-less mode, the update prompt opens the release so the launcher can handle the installation and signing.
