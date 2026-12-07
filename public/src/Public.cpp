@@ -2,6 +2,7 @@
 #include "RecorderFilters.hpp"
 #include "ReplayFiles.hpp"
 #include "Updater.hpp"
+#include "Upload.hpp"
 
 #include <Geode/modify/MenuLayer.hpp>
 #include <Geode/modify/PauseLayer.hpp>
@@ -138,6 +139,7 @@ private:
             if (level) {
                 m_levelId = static_cast<int>(level->m_levelID);
                 m_levelName = level->m_levelName;
+                m_uploadLevel = gdmacros::currentUploadLevel(level);
             }
         }
         m_levelOnly = pause != nullptr;
@@ -184,7 +186,10 @@ private:
         m_scrollbar->setPosition({w - listInset - 3.f, listBottom + viewport.height / 2.f});
         m_mainLayer->addChild(m_scrollbar, 2);
 
-        m_footer = label("", {w / 2, 16.f}, w - 99.f, .48f, cream);
+        gameButton(m_controls, "Upload", {w - 43.f, 16.f}, 65.f, [this] {
+            gdmacros::showUpload(m_levelOnly ? m_uploadLevel : gdmacros::UploadLevel{});
+        })->setID("upload-replay"_spr);
+        m_footer = label("", {w / 2 - 20.f, 16.f}, w - 146.f, .48f, cream);
         m_mainLayer->addChild(m_footer);
 
         updateView();
@@ -433,6 +438,7 @@ private:
     size_t m_filter = 0;
     std::uint64_t m_seenRevision = 0;
     std::string m_levelName;
+    gdmacros::UploadLevel m_uploadLevel;
     std::string m_query;
     TextInput* m_search = nullptr;
     Label* m_subtitle = nullptr;
