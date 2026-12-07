@@ -26,6 +26,10 @@ namespace {
 constexpr auto platform = "android";
 constexpr auto manifestAsset = "update-manifest-android.json";
 constexpr auto packageAsset = "gdmacros.public-android.geode";
+#elif defined(GEODE_IS_IOS)
+constexpr auto platform = "ios";
+constexpr auto manifestAsset = "update-manifest-ios.json";
+constexpr auto packageAsset = "gdmacros.public-ios.geode";
 #else
 constexpr auto platform = "win";
 constexpr auto manifestAsset = "update-manifest.json";
@@ -77,7 +81,7 @@ std::optional<Release> parseRelease(web::WebResponse const& response) {
 
 bool validateArchive(fs::path const& path, void const* info) {
     auto const& release = *static_cast<Release const*>(info);
-#ifdef GEODE_IS_ANDROID
+#if defined(GEODE_IS_ANDROID) || defined(GEODE_IS_IOS)
     auto geodePath = asp::fs::Path(path.native());
 #else
     auto geodePath = asp::fs::Path::fromWide(path.native());
@@ -107,6 +111,8 @@ bool restartGame() {
     }
     method.env->DeleteLocalRef(method.classID);
     game::restart(true);
+#elif defined(GEODE_IS_IOS)
+    game::restart(true);
 #else
     auto directory = dirs::getGameDir().native();
     auto helper = fs::path(directory) / L"GeodeUpdater.exe";
@@ -128,7 +134,9 @@ bool restartGame() {
 class Updater {
 public:
     void open(MenuLayer* menu) {
+#ifndef GEODE_IS_IOS
         if (Loader::get()->isPatchless()) return;
+#endif
         if (!m_checked) {
             m_checked = true;
             m_request.spawn("Check for GD Macros update",
@@ -169,6 +177,17 @@ private:
 
         if (!m_release) return;
         auto release = std::exchange(m_release, std::nullopt).value();
+#ifdef GEODE_IS_IOS
+        if (Loader::get()->isPatchless()) {
+            auto message = fmt::format("GD Macros {} is available. Install it through the Geode launcher.",
+                release.version.toVString());
+            createQuickPopup("GD Macros Update", std::move(message), "Later", "Open Release",
+                [tag = release.version.toVString()](auto*, bool open) {
+                    if (open) web::openLinkInBrowser(fmt::format("{}/tag/{}", update::releases, tag));
+                }, true, true);
+            return;
+        }
+#endif
         auto message = fmt::format("GD Macros {} is available. Install it now?", release.version.toVString());
         createQuickPopup("GD Macros Update", std::move(message), "Later", "Install",
             [this, release = std::move(release)](auto*, bool install) {

@@ -13,7 +13,22 @@ add_library(${PROJECT_NAME} SHARED src/Catalog.cpp src/Public.cpp src/ReplayFile
 setup_geode_mod(${PROJECT_NAME})
 if(WIN32)
     target_link_libraries(${PROJECT_NAME} shell32 bcrypt)
-elseif(ANDROID)
-    target_sources(${PROJECT_NAME} PRIVATE src/UpdateMobile.cpp src/android/UpdateCrypto.cpp)
+elseif(ANDROID OR CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    target_sources(${PROJECT_NAME} PRIVATE src/UpdateMobile.cpp)
     target_include_directories(${PROJECT_NAME} PRIVATE src)
+    if(ANDROID)
+        target_sources(${PROJECT_NAME} PRIVATE src/android/UpdateCrypto.cpp)
+    else()
+        target_sources(${PROJECT_NAME} PRIVATE src/ios/UpdateCrypto.cpp)
+        target_link_libraries(${PROJECT_NAME} "-framework Security")
+        set_target_properties(${PROJECT_NAME} PROPERTIES
+            NO_SONAME TRUE
+            BUILD_WITH_INSTALL_RPATH TRUE
+            INSTALL_RPATH "@loader_path"
+        )
+        target_link_options(${PROJECT_NAME} PRIVATE
+            "LINKER:-install_name,@rpath/$<TARGET_FILE_NAME:${PROJECT_NAME}>"
+            "LINKER:-adhoc_codesign"
+        )
+    endif()
 endif()

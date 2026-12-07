@@ -1,7 +1,7 @@
 #include "ReplayFiles.hpp"
 #include "ReplayNames.hpp"
 
-#ifdef GEODE_IS_ANDROID
+#if defined(GEODE_IS_ANDROID) || defined(GEODE_IS_IOS)
 #include "MobileFiles.hpp"
 #else
 #include <Windows.h>
@@ -23,10 +23,14 @@ struct Recorder {
     bool usePersistentFolder = false;
 };
 
-#ifdef GEODE_IS_ANDROID
+#if defined(GEODE_IS_ANDROID) || defined(GEODE_IS_IOS)
 constexpr Recorder recorders[] = {
     {"Mega Hack", "absolllute.megahack", ".gdr2"},
     {"Eclipse", "eclipse.eclipse-menu", ".gdr2"},
+#ifndef GEODE_IS_ANDROID
+    {"zBot", "fig.zbot", ".gdr"},
+    {"Silicate", "peony.silicate", ".slc", true},
+#endif
 };
 
 std::string filenameStem(std::string_view name) {
@@ -139,7 +143,7 @@ Result<fs::path> saveReplay(ByteSpan bytes, std::string_view levelName, ReplayTa
         }
         if (error) return Err("Could not check the replay destination.");
 
-#ifdef GEODE_IS_ANDROID
+#if defined(GEODE_IS_ANDROID) || defined(GEODE_IS_IOS)
         auto saved = mobile::saveReplay(path, bytes);
         if (saved == mobile::ReplayWrite::NameTaken) {
             if (numberedCopy) continue;
@@ -194,7 +198,7 @@ std::string displayPath(fs::path const& path) {
 
 bool openReplayFolder(fs::path const& replay, bool selectFile) {
     auto folder = replay.parent_path();
-#ifdef GEODE_IS_ANDROID
+#if defined(GEODE_IS_ANDROID) || defined(GEODE_IS_IOS)
     return file::openFolder(asp::fs::Path(folder.native()));
 #else
     if (!selectFile && reinterpret_cast<INT_PTR>(

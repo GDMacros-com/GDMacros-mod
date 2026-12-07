@@ -15,7 +15,11 @@ switch -CaseSensitive ($packageInfo.Name) {
         $platform = 'android'
         $binaries = @('gdmacros.public.android32.so', 'gdmacros.public.android64.so')
     }
-    default { throw 'Expected the Windows or Android GD Macros release package.' }
+    'gdmacros.public-ios.geode' {
+        $platform = 'ios'
+        $binaries = @('gdmacros.public.ios.dylib')
+    }
+    default { throw 'Expected a GD Macros release package for Windows, Android, or iOS.' }
 }
 if ($packageInfo.Length -lt 1 -or $packageInfo.Length -gt 16777216) {
     throw 'Expected a GD Macros package between 1 byte and 16 MiB.'

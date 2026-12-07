@@ -36,4 +36,18 @@ geode package new public --binary out/android64/gdmacros.public.android64.so out
 
 Install the combined package from the Geode launcher. It contains both ARM architectures.
 
-For a stable release, sign that package with `tools/New-UpdateManifest.ps1` and attach it as `gdmacros.public-android.geode` alongside `update-manifest-android.json`. The Android updater reads the Android manifest from the latest stable GitHub release. The Windows asset names stay the same.
+For a stable release, sign `gdmacros.public-android.geode` with `tools/New-UpdateManifest.ps1` and attach it alongside `update-manifest-android.json`.
+
+## iOS
+
+Use the Geode CLI, Ninja, CMake, and an Xcode toolchain with the iPhoneOS SDK. Set `GEODE_SDK` to the matching Geode SDK directory.
+
+```sh
+geode sdk install-binaries -p ios
+cmake -S public -B out/ios-build -G Ninja -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 -DCMAKE_OSX_SYSROOT="$(xcrun --sdk iphoneos --show-sdk-path)" -DGEODE_TARGET_PLATFORM=iOS -DCMAKE_BUILD_TYPE=Release
+cmake --build out/ios-build
+mkdir -p out/ios
+geode package new public --binary out/ios-build/gdmacros.public.ios.dylib --output out/ios/gdmacros.public-ios.geode
+```
+
+Install the package through the [Geode iOS launcher](https://github.com/geode-sdk/ios-launcher/blob/main/INSTALL.md). For a stable release, sign `gdmacros.public-ios.geode` and attach it alongside `update-manifest-ios.json`. In JIT-less mode, the update prompt opens the release so the launcher can handle the installation and signing.
