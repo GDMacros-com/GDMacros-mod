@@ -1,8 +1,12 @@
 #include "UpdateCore.hpp"
 
+#ifdef __ANDROID__
+#include "UpdateAndroid.hpp"
+#else
 #define NOMINMAX
 #include <Windows.h>
 #include <bcrypt.h>
+#endif
 
 #include <array>
 #include <charconv>
@@ -28,11 +32,16 @@ bool decodeHex(std::string_view input, std::array<unsigned char, Size>& output) 
 }
 
 bool sha256(Bytes bytes, std::array<unsigned char, 32>& digest) {
+#ifdef __ANDROID__
+    return androidSha256(bytes, digest);
+#else
     return BCryptHash(BCRYPT_SHA256_ALG_HANDLE, nullptr, 0,
         const_cast<unsigned char*>(bytes.data()), static_cast<ULONG>(bytes.size()),
         digest.data(), static_cast<ULONG>(digest.size())) == 0;
+#endif
 }
 
+#ifndef __ANDROID__
 bool ordinaryFile(fs::path const& file) {
     auto attributes = GetFileAttributesW(file.c_str());
     return attributes != INVALID_FILE_ATTRIBUTES &&
@@ -48,6 +57,7 @@ struct TempFile {
     fs::path path;
     ~TempFile() { DeleteFileW(path.c_str()); }
 };
+#endif
 } // namespace
 
 bool stableVersion(std::string_view version) {
@@ -67,6 +77,14 @@ bool stableVersion(std::string_view version) {
 }
 
 bool verifySignature(std::string_view payload, std::string_view signature, std::string_view publicKey) {
+    auto bytes = Bytes(reinterpret_cast<unsigned char const*>(payload.data()), payload.size());
+#ifdef __ANDROID__
+    std::array<unsigned char, 64> coordinates;
+    std::array<unsigned char, 64> sig;
+    return !payload.empty() && payload.size() <= maxManifestBytes &&
+        decodeHex(signature, sig) && decodeHex(publicKey, coordinates) &&
+        androidVerifySignature(bytes, sig, coordinates);
+#else
     struct {
         BCRYPT_ECCKEY_BLOB header{BCRYPT_ECDSA_PUBLIC_P256_MAGIC, 32};
         std::array<unsigned char, 64> coordinates;
@@ -75,7 +93,7 @@ bool verifySignature(std::string_view payload, std::string_view signature, std::
     std::array<unsigned char, 32> digest;
     if (payload.empty() || payload.size() > maxManifestBytes ||
         !decodeHex(signature, sig) || !decodeHex(publicKey, blob.coordinates) ||
-        !sha256(Bytes(reinterpret_cast<unsigned char const*>(payload.data()), payload.size()), digest)) {
+        !sha256(bytes, digest)) {
         return false;
     }
     BCRYPT_KEY_HANDLE key;
@@ -87,6 +105,7 @@ bool verifySignature(std::string_view payload, std::string_view signature, std::
         sig.data(), static_cast<ULONG>(sig.size()), 0);
     BCryptDestroyKey(key);
     return status == 0;
+#endif
 }
 
 bool verifyPackage(Bytes bytes, std::size_t size, std::string_view digest) {
@@ -96,6 +115,7 @@ bool verifyPackage(Bytes bytes, std::size_t size, std::string_view digest) {
         decodeHex(digest, expected) && sha256(bytes, actual) && actual == expected;
 }
 
+#ifndef __ANDROID__
 bool installPackage(fs::path const& mods, fs::path const& installed, Bytes bytes,
     PackageCheck validate, void const* context) {
     std::error_code error;
@@ -158,4 +178,5 @@ bool installPackage(fs::path const& mods, fs::path const& installed, Bytes bytes
     return MoveFileExW(stage.path.c_str(), installed.c_str(),
         MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
 }
+#endif
 } // namespace gdmacros::update

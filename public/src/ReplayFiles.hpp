@@ -9,7 +9,7 @@ namespace gdmacros {
 
 struct ReplayTarget {
     std::filesystem::path folder;
-    std::wstring_view extension;
+    std::basic_string_view<std::filesystem::path::value_type> extension;
 };
 
 geode::Result<ReplayTarget> recorderTarget(std::string_view recorder);

@@ -6,16 +6,28 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $packageInfo = Get-Item -LiteralPath $Package
-if ($packageInfo.Name -cne 'gdmacros.public.geode' -or
-    $packageInfo.Length -lt 1 -or $packageInfo.Length -gt 16777216) {
+switch -CaseSensitive ($packageInfo.Name) {
+    'gdmacros.public.geode' {
+        $platform = 'win'
+        $binaries = @('gdmacros.public.dll')
+    }
+    'gdmacros.public-android.geode' {
+        $platform = 'android'
+        $binaries = @('gdmacros.public.android32.so', 'gdmacros.public.android64.so')
+    }
+    default { throw 'Expected the Windows or Android GD Macros release package.' }
+}
+if ($packageInfo.Length -lt 1 -or $packageInfo.Length -gt 16777216) {
     throw 'Expected a GD Macros package between 1 byte and 16 MiB.'
 }
 
 $zip = [IO.Compression.ZipFile]::OpenRead($packageInfo.FullName)
 try {
     $metadata = $zip.GetEntry('mod.json')
-    if (!$metadata -or $metadata.Length -gt 16384 -or !$zip.GetEntry('gdmacros.public.dll')) {
-        throw 'Expected a packaged Windows mod with mod.json and gdmacros.public.dll.'
+    if (!$metadata -or $metadata.Length -gt 16384) { throw 'Package has no valid mod.json.' }
+    foreach ($binary in $binaries) {
+        $entry = $zip.GetEntry($binary)
+        if (!$entry -or !$entry.Length) { throw "Package is missing $binary." }
     }
     $reader = [IO.StreamReader]::new($metadata.Open())
     try { $mod = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
@@ -24,15 +36,15 @@ try {
 $stableVersion = '^(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})$'
 $geode = $mod.geode -creplace '^v', ''
 if ($mod.id -cne 'gdmacros.public' -or $mod.version -cnotmatch ('^v' + $stableVersion.Substring(1)) -or
-    $geode -cnotmatch $stableVersion -or $mod.gd.win -cnotmatch '^[0-9]+\.[0-9]+$') {
-    throw 'Expected stable GD Macros metadata with Windows game and loader versions.'
+    $geode -cnotmatch $stableVersion -or $mod.gd.$platform -cnotmatch '^[0-9]+\.[0-9]+$') {
+    throw 'Expected stable GD Macros metadata with game and loader versions for the release platform.'
 }
 
 $manifest = [ordered]@{
     id = $mod.id
-    platform = 'win'
+    platform = $platform
     version = $mod.version
-    gd = $mod.gd.win
+    gd = $mod.gd.$platform
     geode = "v$geode"
     size = $packageInfo.Length
     sha256 = (Get-FileHash -LiteralPath $Package -Algorithm SHA256).Hash.ToLowerInvariant()

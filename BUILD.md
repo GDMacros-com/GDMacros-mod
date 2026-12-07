@@ -1,4 +1,6 @@
-# Build GD Macros Mod on Windows
+# Build GD Macros Mod
+
+## Windows
 
 Install CMake, Ninja, LLVM (clang-cl), the Visual Studio C++ toolchain and the Windows SDK. Set up the Geode CLI and SDK using the [Geode SDK guide](https://github.com/geode-sdk/docs/blob/main/getting-started/sdk.md). Use the Geode version in [public/mod.json](public/mod.json) and install the matching Windows loader libraries with the CLI.
 
@@ -13,3 +15,24 @@ cmake --build public/build --config Release
 The build produces `public/build/gdmacros.public.geode`. Install it using **Install from File** in Geode.
 
 The [Windows packaging workflow](.github/workflows/package-windows.yml) pins the tools and bindings used in CI. For a build log, open the [workflow runs on main](https://github.com/GDMacros-com/GDMacros-mod/actions/workflows/package-windows.yml?query=branch%3Amain).
+
+## Android
+
+Install Android NDK r29 alongside CMake, Ninja, and the Geode CLI. Set `GEODE_SDK` and `ANDROID_NDK_ROOT` to the SDK and NDK directories.
+
+```powershell
+geode sdk install-binaries -p android64
+geode sdk install-binaries -p android32
+$ndk = "$env:ANDROID_NDK_ROOT/build/cmake/android.toolchain.cmake"
+
+cmake -S public -B out/android64 -G Ninja "-DCMAKE_TOOLCHAIN_FILE=$ndk" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-23 -DANDROID_STL=c++_shared -DGEODE_TARGET_PLATFORM=Android64 -DCMAKE_BUILD_TYPE=Release
+cmake --build out/android64
+cmake -S public -B out/android32 -G Ninja "-DCMAKE_TOOLCHAIN_FILE=$ndk" -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-23 -DANDROID_STL=c++_shared -DGEODE_TARGET_PLATFORM=Android32 -DCMAKE_BUILD_TYPE=Release
+cmake --build out/android32
+
+geode package new public --binary out/android64/gdmacros.public.android64.so out/android32/gdmacros.public.android32.so --output out/gdmacros.public-android.geode
+```
+
+Install the combined package from the Geode launcher. It contains both ARM architectures.
+
+For a stable release, sign that package with `tools/New-UpdateManifest.ps1` and attach it as `gdmacros.public-android.geode` alongside `update-manifest-android.json`. The Android updater reads the Android manifest from the latest stable GitHub release. The Windows asset names stay the same.
