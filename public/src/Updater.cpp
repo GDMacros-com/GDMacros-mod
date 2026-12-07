@@ -75,7 +75,7 @@ bool validateArchive(fs::path const& path, void const* info) {
     return metadata.getVersion() == release.version &&
         metadata.getGameVersion() == release.game && metadata.getGeodeVersion() == release.geode &&
         metadata.checkTargetVersions().isOk() && archive &&
-        archive.unwrap().hasEntry(metadata.getBinaryName());
+        archive.unwrap().hasEntry(metadata.getBinaryName().view());
 }
 
 bool restartGame() {
