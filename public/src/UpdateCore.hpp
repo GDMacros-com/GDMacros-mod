@@ -21,6 +21,7 @@ bool verifyPackage(Bytes bytes, std::size_t size, std::string_view digest);
 
 // The validator checks the installed and staged archive while the transaction holds its lock.
 bool installPackage(std::filesystem::path const& mods, std::filesystem::path const& installed,
-    Bytes bytes, PackageCheck validate, void const* context);
+    Bytes bytes, PackageCheck validate, void const* context,
+    std::filesystem::path const& lockDirectory = {});
 
 } // namespace gdmacros::update

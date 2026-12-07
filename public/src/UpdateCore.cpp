@@ -1,7 +1,7 @@
 #include "UpdateCore.hpp"
 
 #ifdef __ANDROID__
-#include "UpdateAndroid.hpp"
+#include "UpdateCrypto.hpp"
 #else
 #define NOMINMAX
 #include <Windows.h>
@@ -33,7 +33,7 @@ bool decodeHex(std::string_view input, std::array<unsigned char, Size>& output) 
 
 bool sha256(Bytes bytes, std::array<unsigned char, 32>& digest) {
 #ifdef __ANDROID__
-    return androidSha256(bytes, digest);
+    return platformSha256(bytes, digest);
 #else
     return BCryptHash(BCRYPT_SHA256_ALG_HANDLE, nullptr, 0,
         const_cast<unsigned char*>(bytes.data()), static_cast<ULONG>(bytes.size()),
@@ -83,7 +83,7 @@ bool verifySignature(std::string_view payload, std::string_view signature, std::
     std::array<unsigned char, 64> sig;
     return !payload.empty() && payload.size() <= maxManifestBytes &&
         decodeHex(signature, sig) && decodeHex(publicKey, coordinates) &&
-        androidVerifySignature(bytes, sig, coordinates);
+        platformVerifySignature(bytes, sig, coordinates);
 #else
     struct {
         BCRYPT_ECCKEY_BLOB header{BCRYPT_ECDSA_PUBLIC_P256_MAGIC, 32};
@@ -117,7 +117,7 @@ bool verifyPackage(Bytes bytes, std::size_t size, std::string_view digest) {
 
 #ifndef __ANDROID__
 bool installPackage(fs::path const& mods, fs::path const& installed, Bytes bytes,
-    PackageCheck validate, void const* context) {
+    PackageCheck validate, void const* context, fs::path const&) {
     std::error_code error;
     if (bytes.empty() || bytes.size() > maxPackageBytes || !installed.is_absolute() ||
         installed.extension() != L".geode" || !fs::equivalent(mods, installed.parent_path(), error) ||

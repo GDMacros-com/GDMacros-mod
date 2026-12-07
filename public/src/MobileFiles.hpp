@@ -7,7 +7,10 @@
 #include <fcntl.h>
 #include <unistd.h>
 
-namespace gdmacros::android {
+#include <linux/fs.h>
+#include <sys/syscall.h>
+
+namespace gdmacros::mobile {
 
 inline bool writeAndClose(int fd, std::span<unsigned char const> bytes) {
     bool complete = true;
@@ -49,4 +52,22 @@ private:
     bool m_complete = false;
 };
 
-} // namespace gdmacros::android
+enum class ReplayWrite { Saved, NameTaken, Failed };
+
+inline ReplayWrite saveReplay(std::filesystem::path const& path, std::span<unsigned char const> bytes) {
+    StagedFile partial(path.parent_path(), bytes);
+    if (!partial) return ReplayWrite::Failed;
+    auto published = syscall(SYS_renameat2, AT_FDCWD, partial.path().c_str(), AT_FDCWD, path.c_str(), RENAME_NOREPLACE);
+    if (published == 0) return ReplayWrite::Saved;
+    if (errno == EEXIST) return ReplayWrite::NameTaken;
+    if (errno != ENOSYS && errno != EINVAL && errno != EOPNOTSUPP) return ReplayWrite::Failed;
+
+    // Some filesystems lack an exclusive rename. Reserve the destination name before writing.
+    auto fd = open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    if (fd < 0) return errno == EEXIST ? ReplayWrite::NameTaken : ReplayWrite::Failed;
+    if (writeAndClose(fd, bytes)) return ReplayWrite::Saved;
+    unlink(path.c_str());
+    return ReplayWrite::Failed;
+}
+
+} // namespace gdmacros::mobile
