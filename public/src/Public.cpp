@@ -1,5 +1,6 @@
 #include "Catalog.hpp"
 #include "ReplayFiles.hpp"
+#include "Updater.hpp"
 
 #include <Geode/modify/MenuLayer.hpp>
 #include <Geode/modify/PauseLayer.hpp>
@@ -515,7 +516,10 @@ class $modify(PublicMenu, MenuLayer) {
     bool init() {
         if (!MenuLayer::init()) return false;
         queueInMainThread([weak = WeakRef<MenuLayer>(this)] {
-            if (auto layer = weak.lock()) addHomeButton(layer.data());
+            if (auto layer = weak.lock()) {
+                addHomeButton(layer.data());
+                gdmacros::checkForUpdate(layer.data());
+            }
         });
         return true;
     }

@@ -4,7 +4,8 @@ on:
   push:
     paths:
       - public/**
-      - tests/replay-names.cpp
+      - tests/**
+      - tools/New-UpdateManifest.ps1
       - .github/workflows/package-windows.yml
   workflow_dispatch:
 
@@ -52,6 +53,9 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & "$env:RUNNER_TEMP/replay-names.exe"
           exit $LASTEXITCODE
+      - name: Test Windows update transactions
+        shell: pwsh
+        run: ./tests/update-core.ps1
       - name: Build and package
         shell: pwsh
         run: |
