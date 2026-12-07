@@ -2,9 +2,7 @@
 #include "ReplayNames.hpp"
 
 #ifdef GEODE_IS_ANDROID
-#include "AndroidFiles.hpp"
-#include <linux/fs.h>
-#include <sys/syscall.h>
+#include "MobileFiles.hpp"
 #else
 #include <Windows.h>
 #include <Shellapi.h>
@@ -29,8 +27,6 @@ struct Recorder {
 constexpr Recorder recorders[] = {
     {"Mega Hack", "absolllute.megahack", ".gdr2"},
     {"Eclipse", "eclipse.eclipse-menu", ".gdr2"},
-    {"zBot", "fig.zbot", ".gdr"},
-    {"Silicate", "peony.silicate", ".slc", true},
 };
 
 std::string filenameStem(std::string_view name) {
@@ -48,24 +44,7 @@ std::string filenameStem(std::string_view name) {
     return stem.empty() ? "Replay" : stem;
 }
 
-enum class ReplayWrite { Saved, NameTaken, Failed };
 
-ReplayWrite saveAndroidReplay(fs::path const& path, ByteSpan bytes) {
-    android::StagedFile partial(path.parent_path(), bytes);
-    if (!partial) return ReplayWrite::Failed;
-    if (syscall(SYS_renameat2, AT_FDCWD, partial.path().c_str(), AT_FDCWD, path.c_str(), RENAME_NOREPLACE) == 0) {
-        return ReplayWrite::Saved;
-    }
-    if (errno == EEXIST) return ReplayWrite::NameTaken;
-    if (errno != ENOSYS && errno != EINVAL && errno != EOPNOTSUPP) return ReplayWrite::Failed;
-
-    // Some emulated-storage filesystems do not support RENAME_NOREPLACE. Reserve the name exclusively.
-    auto fd = open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
-    if (fd < 0) return errno == EEXIST ? ReplayWrite::NameTaken : ReplayWrite::Failed;
-    if (android::writeAndClose(fd, bytes)) return ReplayWrite::Saved;
-    unlink(path.c_str());
-    return ReplayWrite::Failed;
-}
 #else
 constexpr Recorder recorders[] = {
     {"Mega Hack", "absolllute.megahack", L".gdr2"},
@@ -140,7 +119,7 @@ Result<fs::path> saveReplay(ByteSpan bytes, std::string_view levelName, ReplayTa
     if (folderError) return Err("Could not create the recorder's replay folder.");
 
     auto stem = filenameStem(levelName);
-#ifndef GEODE_IS_ANDROID
+#ifdef GEODE_IS_WINDOWS
     auto size = static_cast<DWORD>(bytes.size());
 #endif
     constexpr auto nameTaken = "This replay name became unavailable during the download. Try Download again.";
@@ -161,12 +140,12 @@ Result<fs::path> saveReplay(ByteSpan bytes, std::string_view levelName, ReplayTa
         if (error) return Err("Could not check the replay destination.");
 
 #ifdef GEODE_IS_ANDROID
-        auto saved = saveAndroidReplay(path, bytes);
-        if (saved == ReplayWrite::NameTaken) {
+        auto saved = mobile::saveReplay(path, bytes);
+        if (saved == mobile::ReplayWrite::NameTaken) {
             if (numberedCopy) continue;
             return Err(nameTaken);
         }
-        if (saved == ReplayWrite::Failed) return Err("Android could not save the replay in the recorder's folder.");
+        if (saved == mobile::ReplayWrite::Failed) return Err("Could not save the replay in the recorder's folder.");
 #else
         auto partial = path;
         partial += L".part-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64());

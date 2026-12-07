@@ -1,16 +1,9 @@
-#include "UpdateAndroid.hpp"
-#include "AndroidFiles.hpp"
+#include "UpdateCrypto.hpp"
 
 #include <Geode/cocos/platform/android/jni/JniHelper.h>
 
 #include <algorithm>
 #include <array>
-#include <chrono>
-#include <sys/file.h>
-#include <sys/stat.h>
-#include <vector>
-
-namespace fs = std::filesystem;
 
 namespace gdmacros::update {
 namespace {
@@ -72,33 +65,9 @@ private:
     bool m_frame = false;
 };
 
-std::vector<unsigned char> encodeSignature(Bytes signature) {
-    // Java's ECDSA verifier expects two DER INTEGERs. The release signer uses fixed-width r || s.
-    std::vector<unsigned char> der{0x30, 0};
-    for (auto number : {signature.first(32), signature.last(32)}) {
-        while (number.size() > 1 && number.front() == 0) number = number.subspan(1);
-        auto leadingZero = (number.front() & 0x80) != 0;
-        der.push_back(0x02);
-        der.push_back(static_cast<unsigned char>(number.size() + leadingZero));
-        if (leadingZero) der.push_back(0);
-        der.insert(der.end(), number.begin(), number.end());
-    }
-    der[1] = static_cast<unsigned char>(der.size() - 2);
-    return der;
-}
-
-struct FileLock {
-    int fd;
-    ~FileLock() { if (fd >= 0) close(fd); }
-};
-
-bool ordinaryFile(fs::path const& path) {
-    std::error_code error;
-    return fs::is_regular_file(fs::symlink_status(path, error)) && !error;
-}
 } // namespace
 
-bool androidSha256(Bytes bytes, std::array<unsigned char, 32>& digest) {
+bool platformSha256(Bytes bytes, std::array<unsigned char, 32>& digest) {
     JavaFrame java;
     if (!java) return false;
     auto hash = java.algorithm("java/security/MessageDigest", "SHA-256",
@@ -115,7 +84,7 @@ bool androidSha256(Bytes bytes, std::array<unsigned char, 32>& digest) {
     return java.good();
 }
 
-bool androidVerifySignature(Bytes payload, Bytes signature, Bytes key) {
+bool platformVerifySignature(Bytes payload, Bytes signature, Bytes key) {
     JavaFrame java;
     if (!java || signature.size() != 64 || key.size() != 64) return false;
 
@@ -164,49 +133,6 @@ bool androidVerifySignature(Bytes payload, Bytes signature, Bytes key) {
     if (!java.good()) return false;
     auto verified = java.env->CallBooleanMethod(verifier, verify, der);
     return java.good() && verified == JNI_TRUE;
-}
-
-bool installPackage(fs::path const& mods, fs::path const& installed, Bytes bytes,
-    PackageCheck validate, void const* context) {
-    std::error_code error;
-    if (bytes.empty() || bytes.size() > maxPackageBytes || !installed.is_absolute() ||
-        installed.extension() != ".geode" || !fs::equivalent(mods, installed.parent_path(), error) ||
-        error || !ordinaryFile(installed)) return false;
-
-    // A persistent lock inode lets a second process recover immediately after a crash.
-    auto lockPath = installed;
-    lockPath += ".gdmacros-lock";
-    FileLock lock{open(lockPath.c_str(), O_CREAT | O_NOFOLLOW | O_CLOEXEC | O_RDWR, 0600)};
-    if (lock.fd < 0 || flock(lock.fd, LOCK_EX | LOCK_NB) != 0) return false;
-    if (!ordinaryFile(installed) || !validate(installed, context)) return false;
-
-    android::StagedFile stage(mods, bytes);
-    if (!stage || !validate(stage.path(), context)) return false;
-    auto installedStamp = fs::last_write_time(installed, error);
-    if (error) return false;
-    auto stamp = fs::file_time_type::clock::now();
-    if (std::chrono::abs(stamp - installedStamp) < std::chrono::seconds(3)) {
-        stamp = installedStamp + std::chrono::seconds(3);
-    }
-    fs::last_write_time(stage.path(), stamp, error);
-    if (error) return false;
-
-    auto previous = installed;
-    previous += ".gdmacros-previous";
-    auto stagedBackup = installed;
-    stagedBackup += ".gdmacros-backup-stage";
-    // A previous interruption may have left an incomplete backup. Remove only our regular staging file.
-    struct stat status {};
-    if (lstat(stagedBackup.c_str(), &status) == 0 &&
-        (!S_ISREG(status.st_mode) || unlink(stagedBackup.c_str()) != 0)) return false;
-    if (lstat(previous.c_str(), &status) == 0 && !S_ISREG(status.st_mode)) return false;
-    if (!fs::copy_file(installed, stagedBackup, error) || error) return false;
-    FileLock backup{open(stagedBackup.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC)};
-    if (backup.fd < 0 || fsync(backup.fd) != 0 || rename(stagedBackup.c_str(), previous.c_str()) != 0) {
-        unlink(stagedBackup.c_str());
-        return false;
-    }
-    return rename(stage.path().c_str(), installed.c_str()) == 0;
 }
 
 } // namespace gdmacros::update

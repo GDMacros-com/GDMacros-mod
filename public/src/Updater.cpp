@@ -11,7 +11,7 @@
 
 #ifdef GEODE_IS_ANDROID
 #include <Geode/cocos/platform/android/jni/JniHelper.h>
-#else
+#elif defined(GEODE_IS_WINDOWS)
 #include <Windows.h>
 #include <Shellapi.h>
 #endif
@@ -184,9 +184,13 @@ private:
             [this, release = std::move(release)](web::WebResponse response) {
                 auto installed = Mod::get()->getPackagePath();
                 auto mods = dirs::getModsDir();
+                fs::path lockDirectory;
+#ifdef GEODE_IS_ANDROID
+                lockDirectory = fs::path(dirs::getGeodeInternalDir().native());
+#endif
                 auto success = response.ok() && update::verifyPackage(response.data(), release.size, release.sha256) &&
                     update::installPackage(fs::path(mods.native()), fs::path(installed.native()), response.data(),
-                        validateArchive, &release);
+                        validateArchive, &release, lockDirectory);
                 m_result = success ? InstallResult::Installed : InstallResult::Failed;
             });
     }

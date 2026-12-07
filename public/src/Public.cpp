@@ -1,4 +1,5 @@
 #include "Catalog.hpp"
+#include "RecorderFilters.hpp"
 #include "ReplayFiles.hpp"
 #include "Updater.hpp"
 
@@ -24,7 +25,7 @@ using gdmacros::Recording;
 constexpr auto buttonId = "gdmacros.public/open";
 constexpr auto adminId = "gdmacros.admin/open";
 constexpr auto globeId = "dankmeme.globed2/main-menu-button";
-constexpr std::array filters{"All", "Mega Hack", "Eclipse", "zBot", "Silicate"};
+using gdmacros::recorderFilters;
 constexpr float listInset = 21.f;
 constexpr float listBottom = 29.f;
 constexpr float listTop = 88.f;
@@ -204,9 +205,9 @@ private:
         m_filters->setPosition({0, 0});
         m_mainLayer->addChild(m_filters, 2);
         constexpr float inset = 21.f;
-        auto step = (m_size.width - 2.f * inset) / static_cast<float>(filters.size());
-        for (size_t i = 0; i < filters.size(); ++i) {
-            gameButton(m_filters, filters[i], {inset + step * (static_cast<float>(i) + .5f), m_size.height - 71.f},
+        auto step = (m_size.width - 2.f * inset) / static_cast<float>(recorderFilters.size());
+        for (size_t i = 0; i < recorderFilters.size(); ++i) {
+            gameButton(m_filters, recorderFilters[i], {inset + step * (static_cast<float>(i) + .5f), m_size.height - 71.f},
                 step - 8.f, [weak = WeakRef<Browser>(this), i] {
                     queueInMainThread([weak, i] {
                         auto browser = weak.lock();
@@ -238,11 +239,12 @@ private:
         bool hasLevelRecordings = false;
         for (auto const& level : catalog.levels()) {
             if (m_levelOnly && (!m_levelId || level.gameId() != m_levelId)) continue;
-            hasLevelRecordings = true;
             auto levelMatches = m_query.empty() || lowercase(
                 level.name + " " + level.creator + " " + level.id).find(m_query) != std::string::npos;
             for (auto const& recording : level.recordings) {
-                if (m_filter && recording.recorder != filters[m_filter]) continue;
+                if (!gdmacros::showRecorder(recording.recorder)) continue;
+                hasLevelRecordings = true;
+                if (m_filter && recording.recorder != recorderFilters[m_filter]) continue;
                 if (!m_levelOnly && !levelMatches &&
                     lowercase(recording.author + " " + recording.recorder).find(m_query) == std::string::npos) {
                     continue;

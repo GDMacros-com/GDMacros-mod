@@ -30,7 +30,8 @@ cmake --build out/android64
 cmake -S public -B out/android32 -G Ninja "-DCMAKE_TOOLCHAIN_FILE=$ndk" -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-23 -DANDROID_STL=c++_shared -DGEODE_TARGET_PLATFORM=Android32 -DCMAKE_BUILD_TYPE=Release
 cmake --build out/android32
 
-geode package new public --binary out/android64/gdmacros.public.android64.so out/android32/gdmacros.public.android32.so --output out/gdmacros.public-android.geode
+New-Item -ItemType Directory -Force out/android | Out-Null
+geode package new public --binary out/android64/gdmacros.public.android64.so out/android32/gdmacros.public.android32.so --output out/android/gdmacros.public-android.geode
 ```
 
 Install the combined package from the Geode launcher. It contains both ARM architectures.
