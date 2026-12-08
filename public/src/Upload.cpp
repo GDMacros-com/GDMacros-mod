@@ -1,4 +1,5 @@
 #include "Upload.hpp"
+#include "UploadCredential.hpp"
 #include "RecorderFilters.hpp"
 #include "ReplayFiles.hpp"
 #include "UpdateCore.hpp"
@@ -28,13 +29,53 @@ using namespace std::chrono_literals;
 struct UploadSession {
     std::string verifier;
     std::string code;
+    std::string connection;
+    std::string username;
+    Clock::time_point renewAt;
 };
 
 UploadSession uploadSession;
+bool loadedSession = false;
 
 bool connectionToken(std::string_view value) {
     return value.size() >= 40 && value.size() <= 6000 &&
         value.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_") == std::string_view::npos;
+}
+
+void loadSession() {
+    if (loadedSession) return;
+    loadedSession = true;
+    auto saved = matjson::parse(loadUploadCredential());
+    if (!saved) return;
+    auto const& value = saved.unwrap();
+    auto connection = value["connection"].asString().unwrapOr("");
+    auto verifier = value["verifier"].asString().unwrapOr("");
+    auto username = value["username"].asString().unwrapOr("");
+    if (connectionToken(connection) && verifier.size() == 64 &&
+        verifier.find_first_not_of("0123456789abcdef") == std::string::npos && !username.empty()) {
+        uploadSession = {std::move(verifier), {}, std::move(connection), std::move(username), {}};
+    }
+}
+
+bool saveSession() {
+    if (uploadSession.connection.empty()) return saveUploadCredential("");
+    auto data = matjson::Value::object();
+    data["verifier"] = uploadSession.verifier;
+    data["connection"] = uploadSession.connection;
+    data["username"] = uploadSession.username;
+    return saveUploadCredential(data.dump());
+}
+
+bool applySession(matjson::Value const& data, std::string const& verifier) {
+    auto code = data["code"].asString().unwrapOr("");
+    auto connection = data["connection"].asString().unwrapOr("");
+    auto username = data["username"].asString().unwrapOr("");
+    auto seconds = data["seconds"].asInt().unwrapOr(0);
+    if (!connectionToken(code) || !connectionToken(connection) || username.empty() || username.size() > 64 ||
+        seconds < 1 || seconds > 1800) return false;
+    uploadSession = {verifier, std::move(code), std::move(connection), std::move(username),
+        Clock::now() + std::chrono::seconds(std::max<decltype(seconds)>(1, seconds - 30))};
+    return true;
 }
 
 Label* addLabel(CCNode* parent, std::string text, CCPoint point, float width, float scale = .65f,
@@ -66,9 +107,10 @@ void message(char const* title, std::string const& text) {
 
 class Picker : public Popup {
 public:
-    static void open(std::string title, std::vector<std::string> labels, Function<void(size_t)> choose) {
+    static void open(std::string title, std::vector<std::string> labels, Function<void(size_t)> choose,
+        size_t firstInteractive = 0) {
         auto result = new Picker();
-        if (!result->setup(std::move(title), labels, std::move(choose))) {
+        if (!result->setup(std::move(title), labels, std::move(choose), firstInteractive)) {
             delete result;
             return;
         }
@@ -77,7 +119,8 @@ public:
     }
 
 private:
-    bool setup(std::string title, std::vector<std::string> const& labels, Function<void(size_t)> choose) {
+    bool setup(std::string title, std::vector<std::string> const& labels, Function<void(size_t)> choose,
+        size_t firstInteractive) {
         auto screen = CCDirector::sharedDirector()->getWinSize();
         constexpr float row = 28.f;
         auto w = std::min(350.f, screen.width - 44.f);
@@ -99,14 +142,20 @@ private:
             cell->setContentSize({viewport.width, row});
             cell->setPosition({0, total - row * static_cast<float>(i + 1)});
             list->m_contentLayer->addChild(cell);
-            auto menu = CCMenu::create();
-            menu->setPosition({0, 0});
-            cell->addChild(menu);
             auto background = CCLayerColor::create({174, 108, 65, 255}, viewport.width, row - 2.f);
             background->ignoreAnchorPointForPosition(false);
             background->setAnchorPoint({.5f, .5f});
             addLabel(background, labels[i], {9.f, (row - 2.f) / 2.f}, viewport.width - 18.f,
                 .77f, 0.f, "chatFont.fnt");
+            if (i < firstInteractive) {
+                background->setPosition({viewport.width / 2.f, row / 2.f});
+                cell->addChild(background);
+                continue;
+            }
+
+            auto menu = CCMenu::create();
+            menu->setPosition({0, 0});
+            cell->addChild(menu);
             auto item = CCMenuItemExt::createSpriteExtra(background, [this, i](auto*) {
                 auto choose = std::move(m_choose);
                 onClose(nullptr);
@@ -176,11 +225,14 @@ private:
         auto w = std::min(368.f, screen.width - 36.f);
         auto h = std::min(260.f, screen.height - 34.f);
         if (!Popup::init(w, h, "GJ_square01.png")) return false;
-        setTitle("Upload Replay", "goldFont.fnt", .80f, 16.f);
+        loadSession();
+        setTitle("Upload Replay", "goldFont.fnt", .72f, 16.f);
         auto menu = CCMenu::create();
         menu->setPosition({0, 0});
         m_mainLayer->addChild(menu, 2);
 
+        m_account = addLabel(m_mainLayer, "", {20.f, h - 24.f}, w / 2.f - 102.f, .61f);
+        addButton(menu, "My Submissions", {w - 63.f, h - 22.f}, 93.f, [this] { withSession(Intent::History); });
         auto y = [h](float row) { return h - 45.f - row * (h - 88.f) / 7.f; };
         addLabel(m_mainLayer, "Level ID", {18.f, y(0)}, 66.f);
         m_id = input({(w - 22.f) / 2.f, y(0)}, w - 166.f, "Level ID", 12);
@@ -224,6 +276,8 @@ private:
         addButton(menu, "Submit", {w / 2.f, 24.f}, 96.f, [this] { submit(); }, true);
         m_openApproval = addButton(menu, "Open browser", {w - 62.f, 24.f}, 92.f, [this] { openApproval(); });
         m_openApproval->setVisible(false);
+        m_signOut = addButton(menu, "Sign out", {50.f, 24.f}, 64.f, [this] { signOut(); });
+        updateAccountLabel();
         return true;
     }
 
@@ -335,6 +389,16 @@ private:
         return text;
     }
 
+    enum class Intent { Submit, History };
+
+    void updateAccountLabel() {
+        auto label = uploadSession.username.empty() ? std::string("Signed out") :
+            "Logged in as " + uploadSession.username;
+        m_account->setString(label.c_str());
+        m_account->setLimitLabelWidth(m_size.width / 2.f - 102.f, .61f, .22f);
+        m_signOut->setVisible(!uploadSession.connection.empty());
+    }
+
     bool connecting() const {
         return !m_verifier.empty();
     }
@@ -371,6 +435,7 @@ private:
         }
         auto payload = matjson::Value::object();
         payload["challenge"] = challenge;
+        payload["remember"] = true;
         setInputsEnabled(false);
         status("Opening GD Macros sign-in...");
         m_approvalTask.spawn("Start account connection", web::WebRequest()
@@ -426,14 +491,113 @@ private:
                 }
 
                 auto data = response.json();
-                auto code = data ? data.unwrap()["code"].asString().unwrapOr("") : "";
-                if (response.code() != 200 || !connectionToken(code)) {
+                if (response.code() != 200 || !data || !applySession(data.unwrap(), self->m_verifier)) {
                     self->clearConnection();
                     return self->status(responseError(response, "Could not connect. Tap Submit to retry."));
                 }
-                uploadSession = {std::move(self->m_verifier), std::move(code)};
                 self->clearConnection();
-                self->submit();
+                self->ready();
+            });
+    }
+
+    void ready() {
+        updateAccountLabel();
+        if (!saveSession()) {
+            message("Account storage", "GD Macros could not save this sign-in on your device.");
+        }
+        runIntent();
+    }
+
+    void runIntent() {
+        if (m_intent == Intent::History) return showHistory();
+        sendReplay();
+    }
+
+    void forgetSession() {
+        uploadSession = {};
+        saveSession();
+        updateAccountLabel();
+    }
+
+    void withSession(Intent intent) {
+        if (m_sending || m_task.isPending() || connecting() || m_approvalTask.isPending()) return;
+        m_intent = intent;
+        if (uploadSession.connection.empty()) return connect();
+        if (!uploadSession.code.empty() && Clock::now() < uploadSession.renewAt) return runIntent();
+        refreshSession(false);
+    }
+
+    void refreshSession(bool disconnect) {
+        setSending(true);
+        status(disconnect ? "Signing out..." : "Checking your GD Macros account...");
+        auto request = web::WebRequest().followRedirects(false).timeout(asp::Duration::fromSecs(20))
+            .header("Authorization", "Bearer " + uploadSession.connection)
+            .header("X-GDMacros-Verifier", uploadSession.verifier)
+            .bodyJSON(matjson::Value::object());
+        m_approvalTask.spawn("Check GD Macros account", request.post(fmt::format("{}/api/public-mod/account{}", website,
+            disconnect ? "?action=disconnect" : "")), [weak = WeakRef<UploadPopup>(this), disconnect](web::WebResponse response) {
+            auto self = weak.lock();
+            if (!self) return;
+            self->setSending(false);
+            if (response.code() == 401 || (disconnect && response.code() == 200)) {
+                self->forgetSession();
+                return self->status(disconnect ? "Signed out." : "Your session ended. Connect again to continue.");
+            }
+            auto data = response.json();
+            if (response.code() != 200 || !data || !applySession(data.unwrap(), uploadSession.verifier)) {
+                return self->status(responseError(response, disconnect ? "Could not sign out. Try again."
+                    : "Could not check the account. Try again."));
+            }
+            self->ready();
+        });
+    }
+
+    void signOut() {
+        if (m_sending || connecting() || m_task.isPending() || m_approvalTask.isPending() || uploadSession.connection.empty()) return;
+        createQuickPopup("Sign out?", "Sign out of GD Macros on this device?", "Keep account", "Sign out",
+            [weak = WeakRef<UploadPopup>(this)](auto*, bool confirmed) {
+                if (auto self = weak.lock(); self && confirmed) self->refreshSession(true);
+            }, true, true);
+    }
+
+    void showHistory() {
+        setSending(true);
+        status("Loading your submissions...");
+        auto request = web::WebRequest().followRedirects(false).timeout(asp::Duration::fromSecs(20))
+            .header("Authorization", "Bearer " + uploadSession.code)
+            .header("X-GDMacros-Verifier", uploadSession.verifier);
+        m_task.spawn("Load my submissions", request.get(fmt::format("{}/api/public-mod/account", website)),
+            [weak = WeakRef<UploadPopup>(this)](web::WebResponse response) {
+                auto self = weak.lock();
+                if (!self) return;
+                self->setSending(false);
+                if (response.code() == 401) {
+                    uploadSession.code.clear();
+                    return self->status("Tap My Submissions to check your sign-in again.");
+                }
+                auto result = response.json();
+                if (response.code() != 200 || !result) {
+                    return self->status(responseError(response, "Could not load your submissions."));
+                }
+                auto entries = result.unwrap()["submissions"].asArray();
+                if (!entries) return self->status("Could not read your submissions.");
+                std::vector<std::string> rows;
+                for (auto const& entry : entries.unwrap()) {
+                    auto state = entry["status"].asString().unwrapOr("");
+                    auto label = state == "pending" ? "Waiting for review" : state == "processing" ? "In review" :
+                        state == "published" || state == "approved" ? "Published" :
+                        state == "rejected" ? "Declined" : "Submitted";
+                    rows.push_back(fmt::format("{} (#{}): {} · {}", entry["level"].asString().unwrapOr(""),
+                        entry["id"].asString().unwrapOr(""), entry["recorder"].asString().unwrapOr(""), label));
+                }
+                if (rows.empty()) return self->status("You haven't submitted any replays yet.");
+                bool more = result.unwrap()["more"].asBool().unwrapOr(false);
+                auto firstInteractive = rows.size();
+                if (more) rows.push_back("Open full history on GD Macros");
+                self->status("Your submissions are up to date.");
+                Picker::open("My Submissions", std::move(rows), [](size_t) {
+                    web::openLinkInBrowser(fmt::format("{}/submissions", website));
+                }, firstInteractive);
             });
     }
 
@@ -455,8 +619,11 @@ private:
         if (m_replay.empty()) return status("Choose the replay to upload.");
         auto credit = m_credit->getString();
         if (credit.find_first_not_of(" \t\r\n") == std::string::npos) return status("Enter the replay author's name.");
-        if (uploadSession.code.empty()) return connect();
+        withSession(Intent::Submit);
+    }
 
+    void sendReplay() {
+        auto credit = m_credit->getString();
         std::error_code error;
         if (!fs::is_regular_file(fs::symlink_status(m_replay, error))) return status("Choose a replay file again.");
         std::ifstream input(m_replay, std::ios::binary);
@@ -492,8 +659,8 @@ private:
                     return message("Replay submitted", "Your replay is in the GD Macros review queue.");
                 }
                 if (response.code() == 401) {
-                    uploadSession = {};
-                    self->status("Approval expired. Tap Submit to reconnect.");
+                    uploadSession.code.clear();
+                    self->status("Tap Submit to check your sign-in and retry.");
                     return;
                 }
                 if (response.code() == 403) {
@@ -521,6 +688,9 @@ private:
     Label* m_recorderLabel = nullptr;
     Label* m_replayLabel = nullptr;
     Label* m_status = nullptr;
+    Label* m_account = nullptr;
+    CCMenuItemSpriteExtra* m_signOut = nullptr;
+    Intent m_intent = Intent::Submit;
     std::string m_recorder;
     fs::path m_replay;
     std::string m_verifier;
@@ -541,6 +711,11 @@ UploadLevel currentUploadLevel(GJGameLevel* level) {
     if (id <= 0) return {};
     auto description = base64::decodeString(level->m_levelDesc).unwrapOr("");
     return {std::to_string(id), level->m_levelName, level->m_creatorName, std::move(description)};
+}
+
+std::string const& uploadUsername() {
+    loadSession();
+    return uploadSession.username;
 }
 
 void showUpload(UploadLevel level) {

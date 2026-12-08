@@ -15,5 +15,6 @@ struct UploadLevel {
 
 UploadLevel currentUploadLevel(GJGameLevel* level);
 void showUpload(UploadLevel level);
+std::string const& uploadUsername();
 
 } // namespace gdmacros
