@@ -189,6 +189,9 @@ private:
         gameButton(m_controls, "Upload", {w - 43.f, 16.f}, 65.f, [this] {
             gdmacros::showUpload(m_levelOnly ? m_uploadLevel : gdmacros::UploadLevel{});
         })->setID("upload-replay"_spr);
+        m_account = label("", {42.f, h - 17.f}, w / 2.f - 100.f, .61f, cream, 0.f, "chatFont.fnt");
+        m_mainLayer->addChild(m_account);
+        updateAccountLabel();
         m_footer = label("", {w / 2 - 20.f, 16.f}, w - 146.f, .48f, cream);
         m_mainLayer->addChild(m_footer);
 
@@ -226,7 +229,17 @@ private:
         drawRows();
     }
 
+    void updateAccountLabel() {
+        auto const& name = gdmacros::uploadUsername();
+        if (m_accountName == name) return;
+        m_accountName = name;
+        auto text = name.empty() ? std::string{} : "Logged in as " + name;
+        m_account->setString(text.c_str());
+        m_account->setLimitLabelWidth(m_size.width / 2.f - 100.f, .61f, .22f);
+    }
+
     void checkCatalog(float) {
+        updateAccountLabel();
         auto revision = Catalog::get().revision();
         if (m_seenRevision == revision) return;
         m_seenRevision = revision;
@@ -443,6 +456,8 @@ private:
     TextInput* m_search = nullptr;
     Label* m_subtitle = nullptr;
     Label* m_footer = nullptr;
+    Label* m_account = nullptr;
+    std::string m_accountName;
     CCMenu* m_controls = nullptr;
     CCMenu* m_filters = nullptr;
     ScrollLayer* m_list = nullptr;
