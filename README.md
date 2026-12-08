@@ -4,7 +4,7 @@ Find and download [GDMacros.com](https://www.gdmacros.com/) replays in Geometry 
 
 ## Install
 
-Download the .geode file from [Releases](https://github.com/GDMacros-com/GDMacros-mod/releases) and use **Install from File** in Geode. Each release lists the game and Geode versions it supports.
+Download `gdmacros.public.geode` from [Releases](https://github.com/GDMacros-com/GDMacros-mod/releases) and use **Install from File** in Geode. The universal package first shipped in v0.1.13 and works on Windows, Android, and iOS.
 
 ## In game
 
