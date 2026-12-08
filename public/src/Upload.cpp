@@ -9,6 +9,7 @@
 #include <Geode/ui/Scrollbar.hpp>
 #include <Geode/ui/TextInput.hpp>
 #include <Geode/utils/base64.hpp>
+#include <Geode/utils/general.hpp>
 #include <Geode/utils/web.hpp>
 #include <algorithm>
 #include <cctype>
@@ -622,6 +623,23 @@ private:
         withSession(Intent::Submit);
     }
 
+    void showReceipt(web::WebResponse const& response) {
+        auto body = response.json();
+        auto id = body ? body.unwrap()["id"].asString().unwrapOr("") : "";
+        if (id.size() != 36 || id.find_first_not_of("0123456789abcdef-") != std::string::npos) {
+            return status("Could not confirm submission. Check My Submissions before retrying.");
+        }
+
+        m_replay.clear();
+        m_replayLabel->setString("");
+        m_fps->setString("");
+        status("Submitted for review.");
+        auto receipt = fmt::format("{} | {}\n\nSubmission ID\n{}", m_current.name, m_recorder, id);
+        createQuickPopup("Submitted for review", std::move(receipt), "Done", "Copy ID", [id = std::move(id)](auto*, bool copy) {
+                if (copy) clipboard::write(id);
+            }, true, true);
+    }
+
     void sendReplay() {
         auto credit = m_credit->getString();
         std::error_code error;
@@ -654,9 +672,10 @@ private:
                 auto self = weak.lock();
                 if (!self) return;
                 self->setSending(false);
-                if (response.code() == 201) {
-                    self->onClose(nullptr);
-                    return message("Replay submitted", "Your replay is in the GD Macros review queue.");
+                if (response.code() == 201) return self->showReceipt(response);
+                if (response.code() == 409) {
+                    self->status("Check My Submissions for the existing replay.");
+                    return message("Replay already submitted", responseError(response, "Check My Submissions before retrying."));
                 }
                 if (response.code() == 401) {
                     uploadSession.code.clear();
