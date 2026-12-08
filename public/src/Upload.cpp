@@ -8,10 +8,10 @@
 #include <Geode/ui/Scrollbar.hpp>
 #include <Geode/ui/TextInput.hpp>
 #include <Geode/utils/base64.hpp>
-#include <Geode/utils/general.hpp>
 #include <Geode/utils/web.hpp>
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <fstream>
 #include <random>
 
@@ -22,6 +22,20 @@ namespace gdmacros {
 namespace {
 constexpr auto website = "https://www.gdmacros.com";
 constexpr auto maxFileBytes = 2 * 1024 * 1024;
+using Clock = std::chrono::steady_clock;
+using namespace std::chrono_literals;
+
+struct UploadSession {
+    std::string verifier;
+    std::string code;
+};
+
+UploadSession uploadSession;
+
+bool connectionToken(std::string_view value) {
+    return value.size() >= 40 && value.size() <= 6000 &&
+        value.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_") == std::string_view::npos;
+}
 
 Label* addLabel(CCNode* parent, std::string text, CCPoint point, float width, float scale = .65f,
     float anchor = 0.f, char const* font = "chatFont.fnt") {
@@ -152,6 +166,7 @@ public:
     void onClose(CCObject* sender) override {
         if (m_sending) return;
         m_task.cancel();
+        m_approvalTask.cancel();
         Popup::onClose(sender);
     }
 
@@ -207,6 +222,8 @@ private:
         m_status = addLabel(m_mainLayer, "", {w / 2.f, y(6)}, w - 35.f, .64f, .5f);
         status("Uploads are sent to the review queue.");
         addButton(menu, "Submit", {w / 2.f, 24.f}, 96.f, [this] { submit(); }, true);
+        m_openApproval = addButton(menu, "Open browser", {w - 62.f, 24.f}, 92.f, [this] { openApproval(); });
+        m_openApproval->setVisible(false);
         return true;
     }
 
@@ -233,7 +250,7 @@ private:
     }
 
     void lookup() {
-        if (m_sending || m_task.isPending()) return;
+        if (m_sending || connecting() || m_task.isPending()) return;
         auto id = m_id->getString();
         if (id.empty() || id.front() == '0' || id.find_first_not_of("0123456789") != std::string::npos) {
             return status("Enter a valid online level ID.");
@@ -265,7 +282,7 @@ private:
     }
 
     void chooseRecorder() {
-        if (m_sending) return;
+        if (m_sending || connecting()) return;
         std::vector<std::string> choices(recorderFilters.begin() + 1, recorderFilters.end());
         Picker::open("Choose Recorder", std::move(choices), [weak = WeakRef<UploadPopup>(this)](size_t i) {
             auto self = weak.lock();
@@ -279,7 +296,7 @@ private:
     }
 
     void chooseReplay() {
-        if (m_sending) return;
+        if (m_sending || connecting()) return;
         if (m_recorder.empty()) return status("Choose the replay recorder first.");
         auto target = recorderTarget(m_recorder);
         if (!target) return status(fmt::format("Could not locate {} replays. Check the recorder is installed.", m_recorder));
@@ -318,56 +335,127 @@ private:
         return text;
     }
 
+    bool connecting() const {
+        return !m_verifier.empty();
+    }
+
+    void setInputsEnabled(bool enabled) {
+        m_id->setEnabled(enabled);
+        m_credit->setEnabled(enabled);
+        m_fps->setEnabled(enabled);
+    }
+
+    void openApproval() {
+        if (m_ticket.empty()) return;
+        web::openLinkInBrowser(fmt::format("{}/submit/mod-connect?ticket={}", website, m_ticket));
+    }
+
+    void clearConnection() {
+        unschedule(schedule_selector(UploadPopup::checkConnection));
+        m_verifier.clear();
+        m_ticket.clear();
+        m_openApproval->setVisible(false);
+        setInputsEnabled(true);
+    }
+
     void connect() {
-        if (m_verifier.empty()) {
-            try {
-                m_verifier = newVerifier();
-            } catch (std::exception const&) {
-                return status("Could not start account approval.");
-            }
+        try {
+            m_verifier = newVerifier();
+        } catch (std::exception const&) {
+            return status("Could not start account connection.");
         }
         auto challenge = update::sha256Hex(m_verifier);
-        if (challenge.empty()) return status("Could not start account approval.");
-        auto display = challenge.substr(0, 8);
-        for (auto& ch : display) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
-        createQuickPopup("Connect GD Macros", fmt::format("Match {} in your browser and copy the approval code. "
-            "Return here, tap Submit, then choose Use copied code.", display), "Open browser", "Use copied code",
-            [weak = WeakRef<UploadPopup>(this), challenge](auto*, bool paste) {
+        if (challenge.empty()) {
+            clearConnection();
+            return status("Could not start account connection.");
+        }
+        auto payload = matjson::Value::object();
+        payload["challenge"] = challenge;
+        setInputsEnabled(false);
+        status("Opening GD Macros sign-in...");
+        m_approvalTask.spawn("Start account connection", web::WebRequest()
+            .followRedirects(false).timeout(asp::Duration::fromSecs(15)).bodyJSON(payload)
+            .post(fmt::format("{}/api/public-mod/connect", website)),
+            [weak = WeakRef<UploadPopup>(this), challenge](web::WebResponse response) {
                 auto self = weak.lock();
                 if (!self) return;
-                if (!paste) {
-                    web::openLinkInBrowser(fmt::format("{}/submit/mod-pair?device={}", website, challenge));
-                    self->status("After approval, tap Submit and choose Use copied code.");
+                auto data = response.json();
+                auto ticket = data ? data.unwrap()["ticket"].asString().unwrapOr("") : "";
+                auto seconds = data ? data.unwrap()["expiresIn"].asInt().unwrapOr(0) : 0;
+                if (response.code() != 201 || !connectionToken(ticket) || seconds < 1 || seconds > 600) {
+                    self->clearConnection();
+                    return self->status(responseError(response, "Could not open sign-in. Tap Submit to retry."));
+                }
+                self->m_ticket = std::move(ticket);
+                self->m_deadline = Clock::now() + std::chrono::seconds(seconds);
+                self->m_lastCheck = Clock::now();
+                self->m_nextCheck = self->m_lastCheck + 4s;
+                self->m_interval = 4s;
+                auto pair = challenge.substr(0, 6);
+                for (auto& ch : pair) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+                self->status(fmt::format("Approve in your browser, then return here. Pair {}", pair));
+                self->m_openApproval->setVisible(true);
+                self->schedule(schedule_selector(UploadPopup::checkConnection), 1.f);
+                self->openApproval();
+            });
+    }
+
+    void checkConnection(float) {
+        if (m_ticket.empty() || m_approvalTask.isPending()) return;
+        auto now = Clock::now();
+        if (now >= m_deadline) {
+            clearConnection();
+            return status("Connection expired. Tap Submit to try again.");
+        }
+        if (now < m_nextCheck) return;
+        m_lastCheck = now;
+        m_interval = std::min(m_interval * 2, 30s);
+        m_nextCheck = now + m_interval;
+
+        auto payload = matjson::Value::object();
+        payload["ticket"] = m_ticket;
+        payload["verifier"] = m_verifier;
+        m_approvalTask.spawn("Check account connection", web::WebRequest()
+            .followRedirects(false).timeout(asp::Duration::fromSecs(10)).bodyJSON(payload)
+            .post(fmt::format("{}/api/public-mod/connect", website)),
+            [weak = WeakRef<UploadPopup>(this)](web::WebResponse response) {
+                auto self = weak.lock();
+                if (!self || !self->connecting()) return;
+                if (response.code() == 202 || response.code() == 429 || response.code() == 503 || response.code() < 100) {
                     return;
                 }
-                auto code = clipboard::read();
-                auto last = code.find_last_not_of(" \t\r\n");
-                if (last != std::string::npos) code.resize(last + 1);
-                auto first = code.find_first_not_of(" \t\r\n");
-                if (first != std::string::npos) code.erase(0, first);
-                if (code.size() < 64 || code.size() > 6000 || code.find_first_not_of(
-                    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_") != std::string::npos) {
-                    return self->status("Copy the approval code shown on GD Macros, then try again.");
+
+                auto data = response.json();
+                auto code = data ? data.unwrap()["code"].asString().unwrapOr("") : "";
+                if (response.code() != 200 || !connectionToken(code)) {
+                    self->clearConnection();
+                    return self->status(responseError(response, "Could not connect. Tap Submit to retry."));
                 }
-                self->m_code = std::move(code);
+                uploadSession = {std::move(self->m_verifier), std::move(code)};
+                self->clearConnection();
                 self->submit();
-            }, true, true);
+            });
     }
 
     void setSending(bool sending) {
         m_sending = sending;
-        m_id->setEnabled(!sending);
-        m_credit->setEnabled(!sending);
-        m_fps->setEnabled(!sending);
+        setInputsEnabled(!sending);
     }
 
     void submit() {
         if (m_sending || m_task.isPending()) return;
+        if (connecting()) {
+            if (!m_ticket.empty() && Clock::now() >= m_lastCheck + 3s) {
+                m_nextCheck = Clock::now();
+                checkConnection(0.f);
+            }
+            return;
+        }
         if (m_current.id.empty() || m_id->getString() != m_current.id) return status("Tap Find to confirm the level ID.");
         if (m_replay.empty()) return status("Choose the replay to upload.");
         auto credit = m_credit->getString();
         if (credit.find_first_not_of(" \t\r\n") == std::string::npos) return status("Enter the replay author's name.");
-        if (m_code.empty()) return connect();
+        if (uploadSession.code.empty()) return connect();
 
         std::error_code error;
         if (!fs::is_regular_file(fs::symlink_status(m_replay, error))) return status("Choose a replay file again.");
@@ -389,8 +477,8 @@ private:
             .param("macroAuthor", credit)
             .file("file", bytes, "replay" + lowercase(displayPath(m_replay.extension())));
         auto request = web::WebRequest().followRedirects(false).timeout(asp::Duration::fromSecs(60))
-            .header("Authorization", "Bearer " + m_code)
-            .header("X-GDMacros-Verifier", m_verifier)
+            .header("Authorization", "Bearer " + uploadSession.code)
+            .header("X-GDMacros-Verifier", uploadSession.verifier)
             .bodyMultipart(form);
         setSending(true);
         status("Submitting for review...");
@@ -404,8 +492,7 @@ private:
                     return message("Replay submitted", "Your replay is in the GD Macros review queue.");
                 }
                 if (response.code() == 401) {
-                    self->m_code.clear();
-                    self->m_verifier.clear();
+                    uploadSession = {};
                     self->status("Approval expired. Tap Submit to reconnect.");
                     return;
                 }
@@ -437,7 +524,13 @@ private:
     std::string m_recorder;
     fs::path m_replay;
     std::string m_verifier;
-    std::string m_code;
+    std::string m_ticket;
+    CCMenuItemSpriteExtra* m_openApproval = nullptr;
+    Clock::time_point m_deadline;
+    Clock::time_point m_lastCheck;
+    Clock::time_point m_nextCheck;
+    std::chrono::seconds m_interval = 4s;
+    async::TaskHolder<web::WebResponse> m_approvalTask;
     bool m_sending = false;
     async::TaskHolder<web::WebResponse> m_task;
 };
