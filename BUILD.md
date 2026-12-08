@@ -2,7 +2,7 @@
 
 ## Publishing an update
 
-Every stable GitHub release needs a final `.geode` package and its signed update manifest for each platform. The site and updater use the latest stable release, so include all three platform pairs.
+Package Windows, both Android architectures, and iOS together with `New-UniversalPackage.ps1`. The site and updater use the latest stable release. Keep all three package filenames for older installations. They carry identical universal packages.
 
 | Platform | Package | Signed manifest |
 | --- | --- | --- |
@@ -10,13 +10,14 @@ Every stable GitHub release needs a final `.geode` package and its signed update
 | Android | `gdmacros.public-android.geode` | `update-manifest-android.json` |
 | iOS | `gdmacros.public-ios.geode` | `update-manifest-ios.json` |
 
-1. Build the final packages. For each new build, match the version in the package to the GitHub release tag.
-2. Run [`New-UpdateManifest.ps1`](tools/New-UpdateManifest.ps1) once per final package. It hashes the exact file and embeds the signature in the manifest using the existing release signing key. Keep the private key in its protected local storage.
-3. Attach each package and its matching manifest before publishing. If a release carries forward an existing platform build, reuse that package and manifest as a pair and keep its original versioned download available.
+1. Build the Windows, Android, and iOS input packages for the same version as the GitHub release tag. Combine them with `New-UniversalPackage.ps1`.
+2. Run [`New-UpdateManifest.ps1`](tools/New-UpdateManifest.ps1) once for each output filename. Each manifest names its platform and signs the hash of the universal package.
+3. Attach the three packages and their signed manifests before publishing.
 4. Verify the public package and manifest downloads from GitHub after publication. If the package bytes change, regenerate and sign its manifest before shipping it.
 
 ```powershell
-./tools/New-UpdateManifest.ps1 -Package out/android/gdmacros.public-android.geode -OutputPath out/android/update-manifest-android.json
+./tools/New-UniversalPackage.ps1 -Windows public/build/gdmacros.public.geode -Android out/android/gdmacros.public-android.geode -Ios out/ios/gdmacros.public-ios.geode -OutputDirectory out/release
+./tools/New-UpdateManifest.ps1 -Package out/release/gdmacros.public-android.geode -OutputPath out/release/update-manifest-android.json
 ```
 
 ## Windows
