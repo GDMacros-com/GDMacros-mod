@@ -3,7 +3,7 @@
   "gd": { "win": "2.2091", "android": "2.2091", "ios": "2.2091" },
   "id": "gdmacros.public",
   "name": "GD Macros Mod",
-  "version": "v0.2.0",
+  "version": "v0.2.1",
   "developer": "GDMacros.com",
   "description": "Find GD Macros replays and save them to your recorder's folder.",
   "tags": ["utility", "online"],

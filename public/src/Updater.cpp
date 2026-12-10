@@ -9,6 +9,8 @@
 #include <Geode/utils/file.hpp>
 #include <Geode/utils/web.hpp>
 
+#include "ReleaseChannel.hpp"
+
 #ifdef GEODE_IS_ANDROID
 #include <Geode/cocos/platform/android/jni/JniHelper.h>
 #elif defined(GEODE_IS_WINDOWS)
@@ -22,19 +24,7 @@ namespace fs = std::filesystem;
 
 namespace gdmacros {
 namespace {
-#ifdef GEODE_IS_ANDROID
-constexpr auto platform = "android";
-constexpr auto manifestAsset = "update-manifest-android.json";
-constexpr auto packageAsset = "gdmacros.public-android.geode";
-#elif defined(GEODE_IS_IOS)
-constexpr auto platform = "ios";
-constexpr auto manifestAsset = "update-manifest-ios.json";
-constexpr auto packageAsset = "gdmacros.public-ios.geode";
-#else
-constexpr auto platform = "win";
-constexpr auto manifestAsset = "update-manifest.json";
-constexpr auto packageAsset = "gdmacros.public.geode";
-#endif
+using update::channel;
 
 struct Release {
     VersionInfo version;
@@ -60,7 +50,7 @@ std::optional<Release> parseRelease(web::WebResponse const& response) {
     auto parsed = matjson::parse(payload);
     if (!parsed) return {};
     auto const& json = parsed.unwrap();
-    if (value(json, "id") != update::modId || value(json, "platform") != platform) return {};
+    if (value(json, "id") != update::modId || value(json, "platform") != channel.platform) return {};
     auto game = value(json, "gd");
     auto tag = value(json, "version");
     auto requiredGeode = value(json, "geode");
@@ -141,7 +131,7 @@ public:
             m_checked = true;
             m_request.spawn("Check for GD Macros update",
                 web::WebRequest().timeout(asp::Duration::fromSecs(10))
-                    .get(fmt::format("{}/latest/download/{}", update::releases, manifestAsset)),
+                    .get(fmt::format("{}/latest/download/{}", channel.releases, channel.manifest)),
                 [this](web::WebResponse response) { m_release = parseRelease(response); });
         }
         // The menu owns this action. While a level or another scene is open, it cannot show an update.
@@ -183,7 +173,7 @@ private:
                 release.version.toVString());
             createQuickPopup("GD Macros Update", std::move(message), "Later", "Open Release",
                 [tag = release.version.toVString()](auto*, bool open) {
-                    if (open) web::openLinkInBrowser(fmt::format("{}/tag/{}", update::releases, tag));
+                    if (open) web::openLinkInBrowser(fmt::format("{}/tag/{}", channel.releases, tag));
                 }, true, true);
             return;
         }
@@ -196,8 +186,8 @@ private:
     }
 
     void download(Release release) {
-        auto url = fmt::format("{}/download/{}/{}", update::releases,
-            release.version.toVString(), packageAsset);
+        auto url = fmt::format("{}/download/{}/{}", channel.releases,
+            release.version.toVString(), channel.package);
         m_download.spawn("Download GD Macros update",
             web::WebRequest().timeout(asp::Duration::fromSecs(45)).get(url),
             [this, release = std::move(release)](web::WebResponse response) {
