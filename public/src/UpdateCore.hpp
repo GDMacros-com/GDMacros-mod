@@ -9,7 +9,6 @@
 namespace gdmacros::update {
 
 inline constexpr std::string_view modId = "gdmacros.public";
-inline constexpr std::string_view releases = "https://github.com/GDMacros-com/GDMacros-mod/releases";
 inline constexpr std::size_t maxManifestBytes = 16 * 1024;
 inline constexpr std::size_t maxPackageBytes = 16 * 1024 * 1024;
 
