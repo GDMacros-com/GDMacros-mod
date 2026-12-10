@@ -27,11 +27,20 @@ if ($packageInfo.Length -lt 1 -or $packageInfo.Length -gt 16777216) {
 
 $zip = [IO.Compression.ZipFile]::OpenRead($packageInfo.FullName)
 try {
-    $metadata = $zip.GetEntry('mod.json')
-    if (!$metadata -or $metadata.Length -gt 16384) { throw 'Package has no valid mod.json.' }
+    $metadataEntries = @($zip.Entries | Where-Object FullName -CEQ 'mod.json')
+    if ($metadataEntries.Count -ne 1 -or $metadataEntries[0].Length -gt 16384) {
+        throw 'Package must have exactly one valid mod.json.'
+    }
+    $metadata = $metadataEntries[0]
+    $nativeEntries = @($zip.Entries | Where-Object FullName -Match '\.(dll|so|dylib)$')
+    if ($nativeEntries.Count -ne $binaries.Count) {
+        throw "Expected only the native binaries for $platform."
+    }
     foreach ($binary in $binaries) {
-        $entry = $zip.GetEntry($binary)
-        if (!$entry -or !$entry.Length) { throw "Package is missing $binary." }
+        $entries = @($nativeEntries | Where-Object FullName -CEQ $binary)
+        if ($entries.Count -ne 1 -or !$entries[0].Length) {
+            throw "Package is missing a unique, nonempty $binary."
+        }
     }
     $reader = [IO.StreamReader]::new($metadata.Open())
     try { $mod = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }

@@ -2,23 +2,24 @@
 
 ## Publishing an update
 
-Package Windows, both Android architectures, and iOS together with `New-UniversalPackage.ps1`. The site and updater use the latest stable release. Keep all three package filenames for older installations. They carry identical universal packages.
+Publish the package and its signed manifest in the platform's repository. The website and updater both use its latest stable GitHub release.
 
-| Platform | Package | Signed manifest |
-| --- | --- | --- |
-| Windows | `gdmacros.public.geode` | `update-manifest.json` |
-| Android | `gdmacros.public-android.geode` | `update-manifest-android.json` |
-| iOS | `gdmacros.public-ios.geode` | `update-manifest-ios.json` |
+| Platform | Repository | Package | Signed manifest |
+| --- | --- | --- | --- |
+| Windows | [GDMMod-Windows](https://github.com/GDMacros-com/GDMMod-Windows) | `gdmacros.public.geode` | `update-manifest.json` |
+| Android | [GDMMod-Android](https://github.com/GDMacros-com/GDMMod-Android) | `gdmacros.public-android.geode` | `update-manifest-android.json` |
+| iOS | [GDMMod-IOS](https://github.com/GDMacros-com/GDMMod-IOS) | `gdmacros.public-ios.geode` | `update-manifest-ios.json` |
 
-1. Build the Windows, Android, and iOS input packages for the same version as the GitHub release tag. Combine them with `New-UniversalPackage.ps1`.
-2. Run [`New-UpdateManifest.ps1`](tools/New-UpdateManifest.ps1) once for each output filename. Each manifest names its platform and signs the hash of the universal package.
-3. Attach the three packages and their signed manifests before publishing.
-4. Verify the public package and manifest downloads from GitHub after publication. If the package bytes change, regenerate and sign its manifest before shipping it.
+1. Build the platform package with the same version as the GitHub release tag. Include both ARM architectures in the Android package.
+2. Run [`New-UpdateManifest.ps1`](tools/New-UpdateManifest.ps1) with the final package. The signer checks the platform's native files and signs the package hash with the existing release key.
+3. Attach the package and signed manifest to the draft release. Publish it as the latest stable release after both uploads are complete.
+4. Verify the latest download and manifest URLs after publication. Regenerate and sign the manifest whenever package bytes change.
 
 ```powershell
-./tools/New-UniversalPackage.ps1 -Windows public/build/gdmacros.public.geode -Android out/android/gdmacros.public-android.geode -Ios out/ios/gdmacros.public-ios.geode -OutputDirectory out/release
-./tools/New-UpdateManifest.ps1 -Package out/release/gdmacros.public-android.geode -OutputPath out/release/update-manifest-android.json
+./tools/New-UpdateManifest.ps1 -Package out/android/gdmacros.public-android.geode -OutputPath out/android/update-manifest-android.json
 ```
+
+Keep the original repository's v0.2.1 release available as its latest stable release, with all three platform packages and manifests. Older clients check that repository and need this release to switch to their platform's updater.
 
 ## Windows
 
