@@ -1,6 +1,22 @@
 $ErrorActionPreference = 'Stop'
 $directory = Join-Path $env:RUNNER_TEMP 'gdmacros-updater-tests'
 New-Item -ItemType Directory -Force $directory | Out-Null
+$channelTest = (Resolve-Path tests/release-channel.cpp).Path
+$channels = @(
+    @{ Define = 'WINDOWS'; Repo = 'Windows'; Platform = 'win'; Suffix = '' }
+    @{ Define = 'ANDROID'; Repo = 'Android'; Platform = 'android'; Suffix = '-android' }
+    @{ Define = 'IOS'; Repo = 'IOS'; Platform = 'ios'; Suffix = '-ios' }
+)
+foreach ($channel in $channels) {
+    $defines = @(
+        "/DGEODE_IS_$($channel.Define)"
+        ('/DEXPECTED_REPOSITORY="GDMMod-' + $channel.Repo + '"')
+        ('/DEXPECTED_PLATFORM="' + $channel.Platform + '"')
+        ('/DEXPECTED_SUFFIX="' + $channel.Suffix + '"')
+    )
+    clang-cl /nologo /std:c++latest /Zs $channelTest @defines
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+}
 $payload = '{"version":"v0.1.7","id":"gdmacros.public"}'
 $key = [Security.Cryptography.ECDsa]::Create([Security.Cryptography.ECCurve+NamedCurves]::nistP256)
 try {
