@@ -3,9 +3,9 @@ param([Parameter(Mandatory)][string]$AssetDirectory)
 $ErrorActionPreference = 'Stop'
 $metadata = Get-Content "$PSScriptRoot/../public/mod.json" -Raw | ConvertFrom-Json
 $platforms = [ordered]@{
-    win = @{ Repo = 'GDMMod-Windows'; Suffix = ''; Binaries = @{'gdmacros.public.dll' = 0x8664} }
-    android = @{ Repo = 'GDMMod-Android'; Suffix = '-android'; Binaries = @{'gdmacros.public.android32.so' = 40; 'gdmacros.public.android64.so' = 183} }
-    ios = @{ Repo = 'GDMMod-IOS'; Suffix = '-ios'; Binaries = @{'gdmacros.public.ios.dylib' = 0x0100000C} }
+    win = @{ Suffix = ''; Binaries = @{'gdmacros.public.dll' = 0x8664} }
+    android = @{ Suffix = '-android'; Binaries = @{'gdmacros.public.android32.so' = 40; 'gdmacros.public.android64.so' = 183} }
+    ios = @{ Suffix = '-ios'; Binaries = @{'gdmacros.public.ios.dylib' = 0x0100000C} }
 }
 
 function Assert($Condition, [string]$Message) {
@@ -83,7 +83,7 @@ try {
                 Assert ($machine -eq $target.Binaries[$entry.FullName]) "Unexpected architecture for $($entry.FullName)"
                 $binaryText = [Text.Encoding]::Latin1.GetString($binary)
                 $routes = [regex]::Matches($binaryText, 'https://github\.com/GDMacros-com/(GDMMod-[A-Za-z]+|GDMacros-mod)/releases').Value | Select-Object -Unique
-                Assert (@($routes).Count -eq 1 -and $routes -ceq "https://github.com/GDMacros-com/$($target.Repo)/releases") "Wrong embedded updater route in $($entry.FullName)"
+                Assert (@($routes).Count -eq 1 -and $routes -ceq 'https://github.com/GDMacros-com/GDMacros-mod/releases') "Wrong embedded updater route in $($entry.FullName)"
                 Assert ($binaryText.Contains("update-manifest$suffix.json") -and $binaryText.Contains("gdmacros.public$suffix.geode")) "Wrong updater filenames in $($entry.FullName)"
                 Write-Output "PASS $($entry.FullName) architecture and embedded release channel"
             }

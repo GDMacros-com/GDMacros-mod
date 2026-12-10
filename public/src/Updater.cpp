@@ -131,7 +131,7 @@ public:
             m_checked = true;
             m_request.spawn("Check for GD Macros update",
                 web::WebRequest().timeout(asp::Duration::fromSecs(10))
-                    .get(fmt::format("{}/latest/download/{}", channel.releases, channel.manifest)),
+                    .get(fmt::format("{}/latest/download/{}", update::releases, channel.manifest)),
                 [this](web::WebResponse response) { m_release = parseRelease(response); });
         }
         // The menu owns this action. While a level or another scene is open, it cannot show an update.
@@ -173,7 +173,7 @@ private:
                 release.version.toVString());
             createQuickPopup("GD Macros Update", std::move(message), "Later", "Open Release",
                 [tag = release.version.toVString()](auto*, bool open) {
-                    if (open) web::openLinkInBrowser(fmt::format("{}/tag/{}", channel.releases, tag));
+                    if (open) web::openLinkInBrowser(fmt::format("{}/tag/{}", update::releases, tag));
                 }, true, true);
             return;
         }
@@ -186,7 +186,7 @@ private:
     }
 
     void download(Release release) {
-        auto url = fmt::format("{}/download/{}/{}", channel.releases,
+        auto url = fmt::format("{}/download/{}/{}", update::releases,
             release.version.toVString(), channel.package);
         m_download.spawn("Download GD Macros update",
             web::WebRequest().timeout(asp::Duration::fromSecs(45)).get(url),

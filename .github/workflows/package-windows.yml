@@ -14,7 +14,6 @@ permissions:
 
 jobs:
   package:
-    if: github.event.repository.name != 'GDMMod-Android' && github.event.repository.name != 'GDMMod-IOS'
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
