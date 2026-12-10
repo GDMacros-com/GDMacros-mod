@@ -2,24 +2,27 @@
 
 ## Publishing an update
 
-Publish the package and its signed manifest in the platform's repository. The website and updater both use its latest stable GitHub release.
+Publish all three packages and their signed manifests together in the latest stable release of [GDMacros-mod](https://github.com/GDMacros-com/GDMacros-mod/releases).
 
-| Platform | Repository | Package | Signed manifest |
-| --- | --- | --- | --- |
-| Windows | [GDMMod-Windows](https://github.com/GDMacros-com/GDMMod-Windows) | `gdmacros.public.geode` | `update-manifest.json` |
-| Android | [GDMMod-Android](https://github.com/GDMacros-com/GDMMod-Android) | `gdmacros.public-android.geode` | `update-manifest-android.json` |
-| iOS | [GDMMod-IOS](https://github.com/GDMacros-com/GDMMod-IOS) | `gdmacros.public-ios.geode` | `update-manifest-ios.json` |
+| Platform | Package | Signed manifest |
+| --- | --- | --- |
+| Windows | `gdmacros.public.geode` | `update-manifest.json` |
+| Android | `gdmacros.public-android.geode` | `update-manifest-android.json` |
+| iOS | `gdmacros.public-ios.geode` | `update-manifest-ios.json` |
 
-1. Build the platform package with the same version as the GitHub release tag. Include both ARM architectures in the Android package.
-2. Run [`New-UpdateManifest.ps1`](tools/New-UpdateManifest.ps1) with the final package. The signer checks the platform's native files and signs the package hash with the existing release key.
-3. Attach the package and signed manifest to the draft release. Publish it as the latest stable release after both uploads are complete.
-4. Verify the latest download and manifest URLs after publication. Regenerate and sign the manifest whenever package bytes change.
+1. Build the three platform packages for the same version as the release tag. Include both ARM architectures in the Android package.
+2. Run [`New-UpdateManifest.ps1`](tools/New-UpdateManifest.ps1) once per final package. It checks the platform's native files and signs the package hash. Regenerate the manifest whenever package bytes change.
+3. Run [`tests/release-assets.ps1`](tests/release-assets.ps1) against the directory containing all six files. It checks the updater URLs, architectures, signatures and cross-platform rejection.
+4. Attach all six files to one draft release. List the three downloads by platform in the release notes, publish as the latest stable release, and verify the public URLs.
 
 ```powershell
-./tools/New-UpdateManifest.ps1 -Package out/android/gdmacros.public-android.geode -OutputPath out/android/update-manifest-android.json
+./tools/New-UpdateManifest.ps1 -Package out/release/gdmacros.public.geode -OutputPath out/release/update-manifest.json
+./tools/New-UpdateManifest.ps1 -Package out/release/gdmacros.public-android.geode -OutputPath out/release/update-manifest-android.json
+./tools/New-UpdateManifest.ps1 -Package out/release/gdmacros.public-ios.geode -OutputPath out/release/update-manifest-ios.json
+./tests/release-assets.ps1 -AssetDirectory out/release
 ```
 
-Keep the original repository's v0.2.1 release available as its latest stable release, with all three platform packages and manifests. Older clients check that repository and need this release to switch to their platform's updater.
+The archived platform repositories serve the signed v0.2.2 compatibility release to v0.2.1 installs. Once upgraded, those installs check GDMacros-mod for all future releases.
 
 ## Windows
 

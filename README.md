@@ -4,13 +4,15 @@ Find and download [GDMacros.com](https://www.gdmacros.com/) replays in Geometry 
 
 ## Install
 
-Download the package for your platform and use **Install from File** in Geode.
+Download the package for your platform and use **Install from File** in Geode. Each [release](https://github.com/GDMacros-com/GDMacros-mod/releases/latest) contains all three downloads.
 
-- [Windows](https://github.com/GDMacros-com/GDMMod-Windows/releases/latest/download/gdmacros.public.geode)
-- [Android](https://github.com/GDMacros-com/GDMMod-Android/releases/latest/download/gdmacros.public-android.geode)
-- [iOS](https://github.com/GDMacros-com/GDMMod-IOS/releases/latest/download/gdmacros.public-ios.geode)
+| Platform | Latest download |
+| --- | --- |
+| Windows | [gdmacros.public.geode](https://github.com/GDMacros-com/GDMacros-mod/releases/latest/download/gdmacros.public.geode) |
+| Android | [gdmacros.public-android.geode](https://github.com/GDMacros-com/GDMacros-mod/releases/latest/download/gdmacros.public-android.geode) |
+| iOS | [gdmacros.public-ios.geode](https://github.com/GDMacros-com/GDMacros-mod/releases/latest/download/gdmacros.public-ios.geode) |
 
-The original repository serves the v0.2.1 migration release for installed versions that still check it. Once installed, v0.2.1 checks the release repository for its own platform.
+The in-game updater selects the signed package for your platform. If you have v0.2.1, update to v0.2.2 to reconnect to this repository.
 
 ## In game
 
