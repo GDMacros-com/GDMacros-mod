@@ -13,7 +13,6 @@ permissions:
 jobs:
   package:
     name: ${{ matrix.target }}
-    if: github.event.repository.name != 'GDMMod-Windows'
     strategy:
       fail-fast: false
       matrix:
@@ -26,11 +25,9 @@ jobs:
             runner: macos-15
     runs-on: ${{ matrix.runner }}
     steps:
-      - if: (github.event.repository.name != 'GDMMod-IOS' || matrix.target == 'iOS') && (github.event.repository.name != 'GDMMod-Android' || matrix.target != 'iOS')
-        uses: actions/checkout@v4
-      - if: (github.event.repository.name != 'GDMMod-IOS' || matrix.target == 'iOS') && (github.event.repository.name != 'GDMMod-Android' || matrix.target != 'iOS')
+      - uses: actions/checkout@v4
+      - uses: geode-sdk/build-geode-mod@dce36b35e1c3d9d8af92347760b12eba3caf4004
         id: build
-        uses: geode-sdk/build-geode-mod@dce36b35e1c3d9d8af92347760b12eba3caf4004
         with:
           path: public
           cli: v4.0.2
@@ -39,8 +36,7 @@ jobs:
           use-lto: false
           ccache-variant: ''
           configure-args: ${{ matrix.target == 'iOS' && '-DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0' || '' }}
-      - if: steps.build.outcome == 'success'
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: gdmacros-public-${{ matrix.target }}
           path: ${{ steps.build.outputs.build-output }}/gdmacros.public.geode
